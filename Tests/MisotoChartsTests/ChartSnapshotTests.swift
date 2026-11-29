@@ -35,7 +35,10 @@ struct ChartSnapshotTests {
     /// their ceiling and nothing overprints.
     @Test func chartsHoldTogetherAtAnAccessibilityTextSize() throws {
         let theme = try #require(BrandThemeFixtures.allBrands.first?.theme)
-        let samples: [MisotoChartSample] = [.share, .spanDay, .heatYears, .rangeBand, .hourDial, .dotStrip, .dumbbell, .barValues]
+        let samples: [MisotoChartSample] = [
+            .share, .spanDay, .heatYears, .rangeBand, .hourDial, .dotStrip, .dumbbell, .barValues,
+            .lineGaps, .hourDialPeak, .heatOptions, .rangeBandKey,
+        ]
         for sample in samples {
             let view = MisotoChartCard(sample)
                 .padding(16)

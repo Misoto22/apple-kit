@@ -34,7 +34,7 @@ Sources/
 ├── MisotoFoundation/      # Keychain, RetryAfter, RateLimitRetry, Base64URL, AppleLanguages, ImageDownsampler
 ├── MisotoTheme/           # ColorPair, FontRole, ShadowToken, modular Theme (.misotoTheme(_:))
 ├── MisotoMotion/          # Generated motion SSOT (CubicBezier, StandardEasing), Motion tokens, @ReduceMotion
-├── MisotoLayout/          # FlowLayout, EqualWidthRow, CardGrid, .readableWidth(), HitArea / .hitTargetOutset()
+├── MisotoLayout/          # FlowLayout, EqualWidthRow, CardGrid, .readableWidth(), .hitTargetOutset() (lays out 44 pt), HitArea / .hitShapeOutset()
 ├── MisotoBehavior/
 │   ├── Glass/             # SurfaceMaterial, .surfaceMaterialSheet, GlassInkStyle, GlassFill, .glassSurface
 │   ├── Navigation/        # TabSwitchFade (.fadingTabSwitches())
@@ -78,7 +78,7 @@ Minimum platforms: **iOS 26 / iPadOS 26 / macOS 26 / watchOS 26**.
 
 ## Charts (`MisotoCharts`)
 
-A chart family drawn by the kit itself (Decisions 0007 and 0008): bar (vertical, horizontal, grouped, stacked, percent), line and area with a selectable curvature, bar-plus-line, sparkline, donut and pie, gauge, radial bars, radar, heat grid (a matrix, or a calendar that fits a year at a phone's width and pages by year), proportion strip, range, range band, dumbbell, share (count columns under a share line, two scales), hour columns, hour dial, deviation from the mean, dot strip, and spans on a time axis. Every chart takes its colours and type from `Theme`, prints a scale or its values, reads a tap and a scrub on a callout line (a tap is felt, a scrub is silent), carries an `AXChartDescriptor`, and draws its marks on `Motion.draw`:
+A chart family drawn by the kit itself (Decisions 0007, 0008 and 0009): bar (vertical, horizontal, grouped, stacked, percent), line and area with a selectable curvature, bar-plus-line, sparkline, donut and pie, gauge, radial bars, radar, heat grid (a matrix, or a calendar that fits a year at a phone's width and pages by year), proportion strip, range, range band, dumbbell, share (count columns under a share line, two scales), hour columns, hour dial, deviation from the mean, dot strip, and spans on a time axis. Every chart takes its colours and type from `Theme`, prints a scale or its values, reads a tap and a scrub on a callout line (a tap is felt, a scrub is silent), carries an `AXChartDescriptor`, and draws its marks on `Motion.draw`:
 
 ```swift
 MisotoBarChart(categories: days, series: [ChartSeries("Steps", values: steps)], showsValues: true, title: "Steps")
@@ -88,8 +88,19 @@ MisotoHeatGrid(days: stepsByDay, startingOn: firstDay, today: .now, format: .uni
 MisotoSpanChart(rows: weekOfStays, axis: .day, mark: hourNow, markLabel: "Now", total: .unit("h"))
 MisotoShareChart(months, countTitle: "Plays", shareTitle: "Share of all listening")
 
-// Series colours, once at the root (the default is derived from the theme):
-RootView().chartPalette(ChartPalette(series: brandSeriesColors))
+// Series colours, once at the root (the default is derived from the theme). `accent` colours the one mark a
+// chart sets apart (the peak column, today's ring, the median's rule); without it each keeps its own ink:
+RootView().chartPalette(ChartPalette(series: brandSeriesColors, accent: brandAccent))
+
+// A selecting tap ticks (docs/haptics.md); an app whose charts are read in silence turns it off:
+RootView().chartSelectionFeedback(.none)
+
+// The kit's own words ("Average", "Today", "No reading") follow the environment's locale, so an in-app
+// language switch reaches the charts without a relaunch:
+RootView().environment(\.locale, chosenLocale)
+
+// A line with hours nobody measured, its axis hidden and its extremes its scale:
+MisotoLineChart(categories: hours, series: [ChartSeries("Heart rate", readings: byHour)], showsExtremes: true, valueAxis: .hidden)
 
 // Collapse the marks in place (Motion.slow), or let them collapse as the chart leaves the layout:
 chart.chartRevealed(isExpanded)
@@ -102,6 +113,8 @@ chart.chartIdentity(artist.id)
 // The same arrival for an app's own plot:
 ownPlot.chartEntrance(.wipe, id: series)           // or .chartEntrance($progress, id: series)
 ```
+
+Decision 0009 lists every option the first adopter needed, with the call an app writes for each (its "Migration map").
 
 ## Design Guidelines
 

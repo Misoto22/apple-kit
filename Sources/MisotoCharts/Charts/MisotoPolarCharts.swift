@@ -114,7 +114,7 @@ public struct MisotoDonutChart: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
             reading: current.map(reading),
@@ -223,6 +223,7 @@ public struct MisotoGauge: View {
 
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
+    @Environment(\.locale) private var locale
     @ReduceMotion private var reduceMotion
 
     /// The arc's thickness as a share of the diameter.
@@ -321,11 +322,15 @@ public struct MisotoGauge: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title ?? label ?? MisotoChartStrings.chart)
+        .accessibilityLabel(title ?? label ?? MisotoChartStrings.chart(locale))
         .accessibilityValue(format(value))
-        .accessibilityChartDescriptor(
-            ChartDescription(title: title ?? label, categories: [label ?? title ?? ""], values: [value], format: format)
-        )
+        .accessibilityChartDescriptor(description)
+    }
+
+    private var description: ChartDescription {
+        var description = ChartDescription(title: title ?? label, categories: [label ?? title ?? ""], values: [value], format: format)
+        description.locale = locale
+        return description
     }
 }
 
@@ -467,7 +472,7 @@ public struct MisotoRadialBarChart: View {
             )
         }
         .frame(maxWidth: .infinity)
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
             reading: current.map(reading),
@@ -496,6 +501,7 @@ public struct MisotoRadarChart: View {
     private let maximum: Double?
     private let grid: ChartRadarGrid
     private let filled: Bool
+    private let showsLegend: Bool
     private let format: ChartValueFormat
     private let diameter: CGFloat
     private let title: String?
@@ -509,6 +515,8 @@ public struct MisotoRadarChart: View {
     ///   - axes: The axis names, clockwise from twelve o'clock. Three or more.
     ///   - maximum: The value at the outer ring; nil rounds up from the data.
     ///   - filled: Washes each polygon in its colour; off draws outlines only, which reads better past two series.
+    ///   - showsLegend: Names the series under the chart when there are several. Turn it off where the page
+    ///     states the series itself (rows beneath that carry each one's figures).
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     public init(
         axes: [String],
@@ -516,6 +524,7 @@ public struct MisotoRadarChart: View {
         maximum: Double? = nil,
         grid: ChartRadarGrid = .polygon,
         filled: Bool = true,
+        showsLegend: Bool = true,
         format: ChartValueFormat = .number,
         diameter: CGFloat = 260,
         title: String? = nil,
@@ -526,6 +535,7 @@ public struct MisotoRadarChart: View {
         self.maximum = maximum
         self.grid = grid
         self.filled = filled
+        self.showsLegend = showsLegend
         self.format = format
         self.diameter = diameter
         self.title = title
@@ -585,16 +595,16 @@ public struct MisotoRadarChart: View {
                     }
                 }
             }
-            if series.count > 1 {
+            if showsLegend, series.count > 1 {
                 ChartLegend(items: series.indices.map { .init(id: $0, name: series[$0].name, color: colors[$0]) })
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
                 categories: axes,
-                series: series.map { .init(name: $0.name.isEmpty ? MisotoChartStrings.value : $0.name, values: $0.values) },
+                series: series.map { .init(name: $0.name, values: $0.values) },
                 format: format
             ),
             reading: current.map(reading),

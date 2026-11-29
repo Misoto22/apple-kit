@@ -5,9 +5,19 @@ import SwiftUI
 /// ``SwiftUI/View/chartPalette(_:)``; without one the palette is derived from the theme's roles.
 public struct ChartPalette: Sendable {
     public var series: [Color]
+    /// The colour of the one mark a chart sets apart: the peak column, today's ring, the median's rule, the dot
+    /// where a share peaked, the "now" rule across a chart of spans. Nil keeps the ink each chart gave that mark
+    /// before the role existed (its series colour for a column, the theme's ink for a ring or a rule), so a
+    /// palette without one draws exactly as it always has.
+    public var accent: Color?
+    /// The accent as text: the figure on the peak column, the median's label. Nil uses ``accent``; set it when
+    /// the accent that reads as a fill does not reach text contrast on the app's paper.
+    public var accentText: Color?
 
-    public init(series: [Color]) {
+    public init(series: [Color], accent: Color? = nil, accentText: Color? = nil) {
         self.series = series
+        self.accent = accent
+        self.accentText = accentText
     }
 
     /// The colour of series `index`, cycling when a chart has more series than the palette has colours.
@@ -95,6 +105,17 @@ struct ChartInk {
 
     func series(_ index: Int, explicit: Color? = nil) -> Color {
         explicit ?? palette.color(index)
+    }
+
+    /// The colour of an emphasised mark: the palette's accent, or `fallback`, the ink the chart gave the mark
+    /// before a palette could name one.
+    func accent(_ fallback: Color) -> Color {
+        palette.accent ?? fallback
+    }
+
+    /// The colour of an emphasised mark's figure or label.
+    func accentText(_ fallback: Color) -> Color {
+        palette.accentText ?? palette.accent ?? fallback
     }
 
     var grid: Color { theme.colors.hairline }

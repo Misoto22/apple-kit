@@ -1,3 +1,4 @@
+import MisotoLayout
 import MisotoMotion
 import MisotoTheme
 import SwiftUI
@@ -42,6 +43,10 @@ public struct MisotoRangeBand: View {
     private let readings: [ChartReading]
     private let showsMean: Bool
     private let showsExtremes: Bool
+    private let bandName: String?
+    private let averageName: String?
+    private let valueAxis: ChartValueAxis
+    private let axisCandidates: [Int]?
     private let color: Color?
     private let format: ChartValueFormat
     private let height: CGFloat
@@ -50,16 +55,28 @@ public struct MisotoRangeBand: View {
     @ChartSelectionState private var selected: Int?
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
+    @Environment(\.locale) private var locale
     @ReduceMotion private var reduceMotion
+    @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 8
 
     /// - Parameters:
     ///   - showsMean: Rules the mean of the buckets' averages across the plot and states it beneath.
     ///   - showsExtremes: Prints the highest and the lowest reading beside the points they were taken at.
+    ///   - bandName: What the band is, in a key under the plot beside a sample of it ("Lowest to highest");
+    ///     nil draws no key for it.
+    ///   - averageName: What the line is, in the same key ("Daily average"); nil draws no key for it.
+    ///   - valueAxis: Where the value ticks stand: `.leading` puts a rate's scale where its reader looks first.
+    ///   - axisCandidates: The buckets allowed to carry a label under the plot (every seventh day); nil offers
+    ///     every one.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     public init(
         _ readings: [ChartReading],
         showsMean: Bool = true,
         showsExtremes: Bool = true,
+        bandName: String? = nil,
+        averageName: String? = nil,
+        valueAxis: ChartValueAxis = .trailing,
+        axisCandidates: [Int]? = nil,
         color: Color? = nil,
         format: ChartValueFormat = .number,
         height: CGFloat = 140,
@@ -69,6 +86,10 @@ public struct MisotoRangeBand: View {
         self.readings = readings
         self.showsMean = showsMean
         self.showsExtremes = showsExtremes
+        self.bandName = bandName
+        self.averageName = averageName
+        self.valueAxis = valueAxis
+        self.axisCandidates = axisCandidates
         self.color = color
         self.format = format
         self.height = height
@@ -92,10 +113,10 @@ public struct MisotoRangeBand: View {
 
     private func reading(_ index: Int) -> String {
         let reading = readings[index]
-        guard reading.isMeasured else { return ChartCallout.line(reading.label, MisotoChartStrings.noReading) }
+        guard reading.isMeasured else { return ChartCallout.line(reading.label, MisotoChartStrings.noReading(locale)) }
         return ChartCallout.line(
             reading.label,
-            "\(format(reading.low)) – \(format(reading.high)) · \(MisotoChartStrings.average) \(format(reading.average))"
+            "\(format(reading.low)) – \(format(reading.high)) · \(MisotoChartStrings.average(locale)) \(format(reading.average))"
         )
     }
 
@@ -113,6 +134,8 @@ public struct MisotoRangeBand: View {
                     slots: .edges,
                     height: height,
                     reservesValueRow: showsExtremes,
+                    axis: axisCandidates.map { CartesianAxis(labels: readings.map(\.label), slots: .edges, candidates: $0) },
+                    valueAxis: valueAxis,
                     callout: current.map(reading),
                     selected: current,
                     select: { _selected.set($0, by: $1) }
@@ -125,19 +148,40 @@ public struct MisotoRangeBand: View {
                     .chartDataAnimation(live, reduceMotion: reduceMotion)
                 }
             }
-            if let mean {
-                ChartRuleKey(name: MisotoChartStrings.average, value: format(mean))
+            if bandName != nil || averageName != nil {
+                // The band, the line and the dashed rule, each beside a sample of itself.
+                FlowLayout(spacing: theme.spacing.md, lineSpacing: theme.spacing.xs) {
+                    if let bandName {
+                        key(bandName) {
+                            RoundedRectangle(cornerRadius: theme.radii.small / 4, style: .continuous)
+                                .fill(tint.opacity(ChartMetrics.areaOpacity))
+                                .frame(width: swatch * 2, height: swatch)
+                        }
+                    }
+                    if let averageName {
+                        key(averageName) {
+                            Capsule().fill(tint).frame(width: swatch * 2, height: ChartMetrics.lineWidth)
+                        }
+                    }
+                    if let mean {
+                        ChartRuleKey(name: MisotoChartStrings.average(locale), value: format(mean), fills: false)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            } else if let mean {
+                ChartRuleKey(name: MisotoChartStrings.average(locale), value: format(mean))
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
                 categories: readings.map(\.label),
                 series: [
-                    .init(name: MisotoChartStrings.average, values: readings.map { $0.isMeasured ? $0.average : nil }, isContinuous: true),
-                    .init(name: MisotoChartStrings.value, values: readings.map { $0.isMeasured ? $0.high : nil }, isContinuous: true),
-                    .init(name: MisotoChartStrings.value, values: readings.map { $0.isMeasured ? $0.low : nil }, isContinuous: true),
+                    .init(name: averageName ?? MisotoChartStrings.average(locale), values: readings.map { $0.isMeasured ? $0.average : nil }, isContinuous: true),
+                    .init(name: "", values: readings.map { $0.isMeasured ? $0.high : nil }, isContinuous: true),
+                    .init(name: "", values: readings.map { $0.isMeasured ? $0.low : nil }, isContinuous: true),
                 ],
                 format: format
             ),
@@ -146,6 +190,16 @@ public struct MisotoRangeBand: View {
             selection: { current },
             select: { selected = $0 }
         )
+    }
+
+    private func key(_ name: String, @ViewBuilder swatch: () -> some View) -> some View {
+        HStack(spacing: theme.spacing.xs) {
+            swatch()
+            Text(verbatim: name)
+                .font(theme.typography.caption.font)
+                .foregroundStyle(theme.colors.secondaryInk)
+                .lineLimit(1)
+        }
     }
 
     private func draw(
@@ -222,6 +276,8 @@ public struct MisotoRangeBand: View {
 struct ChartRuleKey: View {
     let name: String
     let value: String
+    /// Whether the key takes the whole row; off when it shares one with another key.
+    var fills = true
 
     @Environment(\.misotoTheme) private var theme
     @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 16
@@ -242,7 +298,7 @@ struct ChartRuleKey: View {
                 .font(theme.typography.caption.font.monospacedDigit().weight(.medium))
                 .foregroundStyle(theme.colors.ink)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
         .accessibilityHidden(true)
     }
 }
@@ -266,6 +322,17 @@ public struct ChartShare: Hashable, Sendable {
     public var share: Double? { ShareScale.share(count: count, whole: whole) }
 }
 
+/// What the columns of ``MisotoShareChart`` are drawn in.
+public enum ChartShareColumns: Sendable, Hashable {
+    /// The palette's second colour: the default.
+    case series
+    /// The theme's ink a long step back, whatever the palette: the columns stand behind the line, which then
+    /// reads over them without a palette made for this one chart.
+    case quiet
+    /// The caller's own colour.
+    case color(Color)
+}
+
 /// A subject's count in each bucket as columns, and its share of the whole as a line over them: an artist's plays
 /// by month, and what part of all the month's listening they were. The two answer different questions, and a
 /// month of heavy listening to everything makes the first rise while the second falls.
@@ -278,6 +345,7 @@ public struct MisotoShareChart: View {
     private let buckets: [ChartShare]
     private let countTitle: String
     private let shareTitle: String
+    private let columns: ChartShareColumns
     private let format: ChartValueFormat
     private let height: CGFloat
     private let title: String?
@@ -293,12 +361,15 @@ public struct MisotoShareChart: View {
     /// - Parameters:
     ///   - countTitle: What the columns are, in the key: "Plays".
     ///   - shareTitle: What the line is, in the key: "Share of all listening".
+    ///   - columns: What the columns are drawn in. `.quiet` sets them back in a pale ink of their own, so the
+    ///     line reads over them under any palette.
     ///   - format: How a count reads, with its unit.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     public init(
         _ buckets: [ChartShare],
         countTitle: String,
         shareTitle: String,
+        columns: ChartShareColumns = .series,
         format: ChartValueFormat = .number,
         height: CGFloat = 140,
         title: String? = nil,
@@ -307,6 +378,7 @@ public struct MisotoShareChart: View {
         self.buckets = buckets
         self.countTitle = countTitle
         self.shareTitle = shareTitle
+        self.columns = columns
         self.format = format
         self.height = height
         self.title = title
@@ -333,7 +405,11 @@ public struct MisotoShareChart: View {
         let ink = ChartInk(theme: theme, palette: palette)
         // The line is the point of the chart and takes the first colour; the columns stand behind it.
         let lineColor = ink.series(0)
-        let columnColor = ink.series(1)
+        let columnColor: Color = switch columns {
+        case .series: ink.series(1)
+        case .quiet: theme.colors.ink.opacity(ChartMetrics.thirdTone)
+        case .color(let color): color
+        }
         let scales = scales
         let live = [buckets.map(\.count), buckets.map { $0.share ?? 0 }]
         VStack(alignment: .leading, spacing: theme.spacing.sm) {
@@ -392,7 +468,7 @@ public struct MisotoShareChart: View {
             }
             .accessibilityHidden(true)
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
@@ -445,10 +521,14 @@ public struct MisotoShareChart: View {
             }
         }
         if let peak, current == nil, points.indices.contains(peak), let share = buckets[peak].share {
+            // Where the share peaked is the chart's one emphasised mark: its dot and its figure take the accent.
+            if let accent = palette?.accent {
+                revealed.fill(CartesianMarks.dot(points[peak], radius: ChartMetrics.dotRadius), with: .color(accent))
+            }
             let text = Self.percent(share)
             let width = revealed.measure(text, font: ink.valueFont).width
             let x = min(max(points[peak].x, rect.minX + width / 2), rect.maxX - width / 2)
-            revealed.label(text, at: CGPoint(x: x, y: points[peak].y - ChartMetrics.dotRadius - 3), anchor: .bottom, font: ink.valueFont, color: ink.value)
+            revealed.label(text, at: CGPoint(x: x, y: points[peak].y - ChartMetrics.dotRadius - 3), anchor: .bottom, font: ink.valueFont, color: ink.accentText(ink.value))
         }
         if let current, points.indices.contains(current), buckets[current].share != nil {
             revealed.ring(at: points[current], radius: ChartMetrics.selectedDotRadius, color: color)
@@ -545,15 +625,22 @@ public struct MisotoHourColumns: View {
                             radius: theme.radii.small / 4,
                             progress: progress,
                             selected: current,
-                            labels: .init(format: format, font: ink.valueFont, color: ink.value, only: Set([peak].compactMap { $0 })),
-                            highlighted: peak
+                            labels: .init(
+                                format: format,
+                                font: ink.valueFont,
+                                color: ink.value,
+                                only: Set([peak].compactMap { $0 }),
+                                accent: ink.accentText(ink.value)
+                            ),
+                            emphasis: ChartEmphasis(highlighted: Set([peak].compactMap { $0 })),
+                            accent: palette?.accent
                         )
                     }
                 }
                 .chartDataAnimation([values], reduceMotion: reduceMotion)
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: values.indices.map(HourAxis.window), values: values, format: format),
             reading: current.map(reading),
@@ -576,6 +663,8 @@ public struct MisotoDeviationChart: View {
     private let deviations: [Double]
     private let values: [Double]?
     private let mean: Double?
+    private let calloutLabels: [String]?
+    private let axisLabels: ChartAxisLabels
     private let color: Color?
     private let format: ChartValueFormat
     private let height: CGFloat
@@ -584,6 +673,7 @@ public struct MisotoDeviationChart: View {
     @ChartSelectionState private var selected: Int?
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
+    @Environment(\.locale) private var locale
     @ReduceMotion private var reduceMotion
 
     /// Up to this many columns each carry their figure; more, and only the peak and the trough do.
@@ -596,11 +686,17 @@ public struct MisotoDeviationChart: View {
     /// Columns about the mean of `values`.
     ///
     /// - Parameters:
+    ///   - calloutLabels: Each category's name in the callout and to VoiceOver, when the name under the column
+    ///     is an abbreviation ("10" under the column, "October" above the plot); nil says `categories`.
+    ///   - axisLabels: `.packed` prints every category label that physically fits, so twelve months each keep
+    ///     theirs; the default thins them to an even stride.
     ///   - format: How a value and the mean read, with their unit.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     public init(
         categories: [String],
         values: [Double],
+        calloutLabels: [String]? = nil,
+        axisLabels: ChartAxisLabels = .spaced,
         color: Color? = nil,
         format: ChartValueFormat = .number,
         height: CGFloat = 140,
@@ -612,6 +708,8 @@ public struct MisotoDeviationChart: View {
         self.deviations = Self.deviations(values, mean: mean)
         self.values = values
         self.mean = mean
+        self.calloutLabels = calloutLabels
+        self.axisLabels = axisLabels
         self.color = color
         self.format = format
         self.height = height
@@ -624,6 +722,8 @@ public struct MisotoDeviationChart: View {
     public init(
         categories: [String],
         deviations: [Double],
+        calloutLabels: [String]? = nil,
+        axisLabels: ChartAxisLabels = .spaced,
         color: Color? = nil,
         height: CGFloat = 140,
         title: String? = nil,
@@ -633,6 +733,8 @@ public struct MisotoDeviationChart: View {
         self.deviations = deviations.map { $0.isFinite ? $0 : 0 }
         self.values = nil
         self.mean = nil
+        self.calloutLabels = calloutLabels
+        self.axisLabels = axisLabels
         self.color = color
         self.format = Self.signedPercent
         self.height = height
@@ -652,10 +754,16 @@ public struct MisotoDeviationChart: View {
 
     private var current: Int? { ChartSelectionRules.valid(selected, count: categories.count) }
 
+    /// The categories as the callout and VoiceOver name them.
+    private var names: [String] {
+        guard let calloutLabels else { return categories }
+        return categories.indices.map { calloutLabels.indices.contains($0) ? calloutLabels[$0] : categories[$0] }
+    }
+
     private func reading(_ index: Int) -> String {
         let deviation = Self.signedPercent(deviations.indices.contains(index) ? deviations[index] : 0)
-        guard let values, values.indices.contains(index) else { return ChartCallout.line(categories[index], deviation) }
-        return ChartCallout.line(categories[index], "\(format(values[index])) · \(deviation)")
+        guard let values, values.indices.contains(index) else { return ChartCallout.line(names[index], deviation) }
+        return ChartCallout.line(names[index], "\(format(values[index])) · \(deviation)")
     }
 
     public var body: some View {
@@ -675,6 +783,7 @@ public struct MisotoDeviationChart: View {
                     slots: .bands,
                     height: height,
                     reservesValueRow: true,
+                    axisLabels: axisLabels,
                     callout: current.map(reading),
                     selected: current,
                     select: { _selected.set($0, by: $1) }
@@ -692,8 +801,15 @@ public struct MisotoDeviationChart: View {
                                 radius: theme.radii.small / 2,
                                 progress: progress,
                                 selected: current,
-                                labels: .init(format: Self.signedPercent, font: ink.valueFont, color: ink.value, only: labelled),
-                                highlighted: differs ? peak : nil
+                                labels: .init(
+                                    format: Self.signedPercent,
+                                    font: ink.valueFont,
+                                    color: ink.value,
+                                    only: labelled,
+                                    accent: ink.accentText(ink.value)
+                                ),
+                                emphasis: ChartEmphasis(highlighted: differs ? Set([peak].compactMap { $0 }) : []),
+                                accent: palette?.accent
                             )
                         }
                     }
@@ -701,12 +817,12 @@ public struct MisotoDeviationChart: View {
                 }
             }
             if let mean, values != nil {
-                ChartRuleKey(name: MisotoChartStrings.average, value: format(mean))
+                ChartRuleKey(name: MisotoChartStrings.average(locale), value: format(mean))
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
-            ChartDescription(title: title, categories: categories, values: values ?? deviations, format: values == nil ? Self.signedPercent : format),
+            ChartDescription(title: title, categories: names, values: values ?? deviations, format: values == nil ? Self.signedPercent : format),
             reading: current.map(reading),
             count: categories.count,
             selection: { current },

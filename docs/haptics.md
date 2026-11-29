@@ -17,3 +17,7 @@ All four Misoto apps (`kioku-ios`, `revala-ios`, `kura-ios`, `jade`) follow the 
 1. Fire haptics only on explicit user actions or meaningful completion boundaries—never inside continuous scroll offsets or repetitive timers.
 2. Pair every destructive confirmation or unlock outcome with distinct visual/VoiceOver state so haptic-disabled devices never lose feedback.
 3. Prefer SwiftUI `.sensoryFeedback(_:trigger:)` over manual `UIImpactFeedbackGenerator` allocations in views.
+
+## Charts
+
+`MisotoCharts` follows the table: a tap that changes a chart's selection plays `.selection`, and a scrub, being a continuous gesture, plays nothing (rule 1). An app whose own rule is that reading a chart is silent sets `.chartSelectionFeedback(.none)` on its root; the visual selection (the callout, the ring) is unchanged, so rule 2 still holds.

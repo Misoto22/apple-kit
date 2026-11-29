@@ -119,7 +119,8 @@ public struct MisotoSpanChart: View {
                         ticks: axis.ticks.filter { axis.domain.contains($0.value) }.map { (CGFloat(axis.fraction($0.value)), $0.label) },
                         mark: markLabel.flatMap { label in
                             mark.flatMap { axis.domain.contains($0) ? (CGFloat(axis.fraction($0)), label) : nil }
-                        }
+                        },
+                        markColor: palette?.accentText ?? palette?.accent
                     )
                     .dynamicTypeSize(...ChartMetrics.geometryTextCeiling)
                 }
@@ -136,7 +137,7 @@ public struct MisotoSpanChart: View {
                 }
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
@@ -243,8 +244,58 @@ public struct MisotoSpanChart: View {
             var rule = Path()
             rule.move(to: CGPoint(x: x, y: 0))
             rule.addLine(to: CGPoint(x: x, y: geometry.height))
-            context.stroke(rule, with: .color(ink.value), lineWidth: ink.hairline * 2)
+            // "Now" is the chart's one emphasised mark.
+            context.stroke(rule, with: .color(ink.accent(ink.value)), lineWidth: ink.hairline * 2)
         }
+    }
+}
+
+/// The key of marks shaded by level: the shades in order between the names of their two ends ("★" … "★★★★★").
+public struct ChartShadeKey: Hashable, Sendable {
+    /// What the first shade stands for.
+    public var low: String
+    /// What the last shade stands for.
+    public var high: String
+    /// The shades, lowest level first: the colours the caller gave its marks.
+    public var colors: [Color]
+
+    public init(low: String, high: String, colors: [Color]) {
+        self.low = low
+        self.high = high
+        self.colors = colors
+    }
+}
+
+/// A ``ChartShadeKey`` drawn as dots between its two names.
+struct ChartShadeKeyRow: View {
+    let key: ChartShadeKey
+    /// Whether each sample carries the hairline its dot does.
+    var isOutlined = false
+
+    @Environment(\.misotoTheme) private var theme
+    @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 8
+
+    var body: some View {
+        HStack(spacing: theme.spacing.xs) {
+            Text(verbatim: key.low)
+            ForEach(key.colors.indices, id: \.self) { index in
+                Circle()
+                    .fill(key.colors[index])
+                    .overlay {
+                        if isOutlined {
+                            Circle().strokeBorder(theme.colors.tertiaryInk, lineWidth: theme.elevation.strokeWidth)
+                        }
+                    }
+                    .frame(width: swatch, height: swatch)
+            }
+            Text(verbatim: key.high)
+        }
+        .font(theme.typography.caption.font)
+        .foregroundStyle(theme.colors.secondaryInk)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The strip's own reading names each dot's level.
+        .accessibilityHidden(true)
     }
 }
 
@@ -268,6 +319,9 @@ public struct MisotoDotStrip: View {
     private let ticks: [ChartTick]
     private let centre: Centre
     private let highlighted: Int?
+    private let highlightedID: String?
+    private let legend: ChartShadeKey?
+    private let outlinesDots: Bool
     private let color: Color?
     private let format: ChartValueFormat
     private let title: String?
@@ -275,6 +329,7 @@ public struct MisotoDotStrip: View {
     @ChartSelectionState private var selected: Int?
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
+    @Environment(\.locale) private var locale
     @ReduceMotion private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var headroom: CGFloat = 18
 
@@ -290,6 +345,11 @@ public struct MisotoDotStrip: View {
     ///   - domain: The axis's ends; nil fits the values.
     ///   - ticks: Labelled positions between the extremes: the decades of a release-year axis.
     ///   - highlighted: One dot ringed in ink: the flight this page is about.
+    ///   - highlightedID: The same, named by the dot's own ``ChartDatum/id`` instead of its place, for a strip
+    ///     whose order the caller does not hold; `highlighted` wins when both are given.
+    ///   - legend: A key under the axis for dots shaded by level (a rating): the shades between the names of
+    ///     their two ends.
+    ///   - outlinesDots: Gives every dot a hairline edge, so the palest shade of a ramp still shows on paper.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     public init(
         _ dots: [ChartDatum],
@@ -297,6 +357,9 @@ public struct MisotoDotStrip: View {
         ticks: [ChartTick] = [],
         centre: Centre = .median,
         highlighted: Int? = nil,
+        highlightedID: String? = nil,
+        legend: ChartShadeKey? = nil,
+        outlinesDots: Bool = false,
         color: Color? = nil,
         format: ChartValueFormat = .number,
         title: String? = nil,
@@ -307,10 +370,20 @@ public struct MisotoDotStrip: View {
         self.ticks = ticks
         self.centre = centre
         self.highlighted = highlighted
+        self.highlightedID = highlightedID
+        self.legend = legend
+        self.outlinesDots = outlinesDots
         self.color = color
         self.format = format
         self.title = title
         self._selected = ChartSelectionState(selection)
+    }
+
+    /// The dot set apart: the one at `highlighted`, or the first carrying `highlightedID`.
+    nonisolated static func highlightedIndex(_ dots: [ChartDatum], index: Int?, id: String?) -> Int? {
+        if let index { return index }
+        guard let id else { return nil }
+        return dots.firstIndex { $0.id == id }
     }
 
     private var values: [Double] { dots.map { $0.value.isFinite ? $0.value : 0 } }
@@ -328,8 +401,8 @@ public struct MisotoDotStrip: View {
         // One value has no centre to speak of.
         guard dots.count > 1 else { return nil }
         switch centre {
-        case .median: return DotStack.median(dots.map(\.value)).map { (MisotoChartStrings.median, $0) }
-        case .mean: return DotStack.mean(dots.map(\.value)).map { (MisotoChartStrings.average, $0) }
+        case .median: return DotStack.median(dots.map(\.value)).map { (MisotoChartStrings.median(locale), $0) }
+        case .mean: return DotStack.mean(dots.map(\.value)).map { (MisotoChartStrings.average(locale), $0) }
         case .none: return nil
         }
     }
@@ -392,8 +465,11 @@ public struct MisotoDotStrip: View {
             TickAxisRow(ticks: axisTicks(finite))
                 .padding(.horizontal, Self.inset)
                 .dynamicTypeSize(...ChartMetrics.geometryTextCeiling)
+            if let legend {
+                ChartShadeKeyRow(key: legend, isOutlined: outlinesDots)
+            }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: dots.map(\.label), values: dots.map(\.value), format: format),
             reading: current.map(reading) ?? centreValue.map { "\($0.name) \(format($0.value))" },
@@ -430,6 +506,7 @@ public struct MisotoDotStrip: View {
         guard progress > 0 else { return }
         let board = board(values, width: size.width)
         let radius = board.diameter / 2
+        let highlighted = Self.highlightedIndex(dots, index: highlighted, id: highlightedID)
         for (index, settled) in board.centres.enumerated() {
             // Each dot rises from the axis to its place in the pile.
             let y = baseline - radius + (settled.y - (baseline - radius)) * progress
@@ -439,10 +516,20 @@ public struct MisotoDotStrip: View {
             // A highlighted dot keeps its ink while the rest stand a step back.
             let tone = highlighted == nil || highlighted == index ? 1 : ChartMetrics.secondTone
             context.fill(CartesianMarks.dot(centre, radius: radius), with: .color(fill.opacity(Double(progress) * emphasis * tone)))
+            if outlinesDots {
+                // The palest shade of a ramp is a dot of nearly the paper's colour: the edge is what shows it.
+                context.stroke(
+                    CartesianMarks.dot(centre, radius: radius - ink.hairline / 2),
+                    with: .color(theme.colors.tertiaryInk.opacity(Double(progress) * emphasis)),
+                    lineWidth: ink.hairline
+                )
+            }
             if index == highlighted || index == current {
+                // The finger's ring is ink; the dot the page is about takes the accent.
+                let ring = index == current ? ink.value : ink.accent(ink.value)
                 context.stroke(
                     CartesianMarks.dot(centre, radius: radius + 2),
-                    with: .color(ink.value.opacity(Double(progress))),
+                    with: .color(ring.opacity(Double(progress))),
                     lineWidth: ChartMetrics.lineWidth * 0.75
                 )
             }
@@ -455,7 +542,7 @@ public struct MisotoDotStrip: View {
             rule.addLine(to: CGPoint(x: x, y: baseline))
             var layer = context
             layer.opacity = Double(progress)
-            layer.stroke(rule, with: .color(ink.value), style: StrokeStyle(lineWidth: ink.hairline * 2, dash: ChartMetrics.dash))
+            layer.stroke(rule, with: .color(ink.accent(ink.value)), style: StrokeStyle(lineWidth: ink.hairline * 2, dash: ChartMetrics.dash))
             let text = "\(centre.name) \(format(centre.value))"
             let width = layer.measure(text, font: ink.valueFont).width
             layer.label(
@@ -463,7 +550,7 @@ public struct MisotoDotStrip: View {
                 at: CGPoint(x: min(max(x - width / 2, 0), max(size.width - width, 0)), y: headroom - 2),
                 anchor: .bottomLeading,
                 font: ink.valueFont,
-                color: ink.value
+                color: ink.accentText(ink.value)
             )
         }
     }

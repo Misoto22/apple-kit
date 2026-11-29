@@ -72,6 +72,52 @@ private struct ChartPointerModifier: ViewModifier {
     }
 }
 
+/// What a tap that changes a chart's selection feels like. A scrub is silent whatever this says
+/// (`docs/haptics.md`, rule 1).
+public enum ChartSelectionFeedback: Sendable, Hashable {
+    /// The system's selection tick: the default.
+    case selection
+    /// Nothing: for an app whose rule is that reading a chart is silent.
+    case none
+
+    /// The haptic a tap plays, or nil for none.
+    var sensory: SensoryFeedback? {
+        switch self {
+        case .selection: .selection
+        case .none: nil
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// What a selecting tap feels like in the charts below. Set it with
+    /// ``SwiftUI/View/chartSelectionFeedback(_:)``.
+    @Entry public var chartSelectionFeedback: ChartSelectionFeedback = .selection
+}
+
+extension View {
+    /// What a tap that changes the selection feels like in every chart below: `.selection` (the default tick) or
+    /// `.none`.
+    nonisolated public func chartSelectionFeedback(_ feedback: ChartSelectionFeedback) -> some View {
+        environment(\.chartSelectionFeedback, feedback)
+    }
+
+    /// Plays the environment's selection feedback each time `taps` changes.
+    func chartSelectionHaptic(_ taps: Int) -> some View {
+        modifier(ChartSelectionHaptic(taps: taps))
+    }
+}
+
+private struct ChartSelectionHaptic: ViewModifier {
+    let taps: Int
+
+    @Environment(\.chartSelectionFeedback) private var feedback
+
+    func body(content: Content) -> some View {
+        content.sensoryFeedback(trigger: taps) { _, _ in feedback.sensory }
+    }
+}
+
 /// A chart's selection: the caller's binding when one is given, the chart's own state otherwise.
 @propertyWrapper
 struct ChartSelectionState: DynamicProperty {

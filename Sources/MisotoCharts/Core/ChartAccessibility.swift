@@ -1,10 +1,18 @@
 import Accessibility
 import SwiftUI
+import Synchronization
 
 /// Localized strings bundled inside `MisotoCharts`: what VoiceOver calls an unnamed chart, its axes and its
-/// extremes.
+/// extremes, and the few words a chart prints itself ("Average", "Today", "No reading").
+///
+/// Each string has two forms. The property (`average`) resolves in the process's localization, as every
+/// `Bundle` lookup does. The function (`average(_:)`) resolves in the `Locale` it is handed, which the charts
+/// take from the SwiftUI environment: an app that switches language in place sets `\.locale` on its root and
+/// every chart below re-reads its words, with no relaunch.
 public enum MisotoChartStrings {
     public static var resourceBundle: Bundle { .module }
+
+    // MARK: - In the process's localization
 
     public static var chart: String {
         String(localized: "chart", defaultValue: "Chart", bundle: .module)
@@ -53,6 +61,70 @@ public enum MisotoChartStrings {
             bundle: .module
         )
     }
+
+    // MARK: - In a given locale
+
+    public static func chart(_ locale: Locale) -> String { resolve("chart", "Chart", locale) }
+    public static func category(_ locale: Locale) -> String { resolve("chart_category", "Category", locale) }
+    public static func value(_ locale: Locale) -> String { resolve("chart_value", "Value", locale) }
+    public static func noData(_ locale: Locale) -> String { resolve("chart_no_data", "No data", locale) }
+    public static func noReading(_ locale: Locale) -> String { resolve("chart_no_reading", "No reading", locale) }
+    public static func average(_ locale: Locale) -> String { resolve("chart_average", "Average", locale) }
+    public static func median(_ locale: Locale) -> String { resolve("chart_median", "Median", locale) }
+    public static func today(_ locale: Locale) -> String { resolve("chart_today", "Today", locale) }
+    public static func previous(_ locale: Locale) -> String { resolve("chart_previous", "Previous", locale) }
+    public static func next(_ locale: Locale) -> String { resolve("chart_next", "Next", locale) }
+
+    /// "Highest 14:00, 112 bpm. Lowest 04:00, 48 bpm."
+    public static func extremes(
+        highest: String,
+        highestValue: String,
+        lowest: String,
+        lowestValue: String,
+        locale: Locale
+    ) -> String {
+        String(
+            format: resolve("chart_extremes", "Highest %1$@, %2$@. Lowest %3$@, %4$@.", locale),
+            locale: locale,
+            highest, highestValue, lowest, lowestValue
+        )
+    }
+
+    /// "Highest 14:00, 112 bpm.": the upper extreme alone, for a chart whose low end says nothing.
+    public static func highest(_ name: String, value: String, locale: Locale) -> String {
+        String(format: resolve("chart_highest", "Highest %1$@, %2$@.", locale), locale: locale, name, value)
+    }
+
+    /// "Peak 18:00": the one emphasised mark, named.
+    public static func peak(_ name: String, locale: Locale) -> String {
+        String(format: resolve("chart_peak", "Peak %@", locale), locale: locale, name)
+    }
+
+    // MARK: - Resolution
+
+    /// The catalog's language for `locale`, as the bundle states it ("zh-Hans" for `zh_CN`); nil when the bundle
+    /// carries no compiled localizations (a plain `swift build` copies the catalog uncompiled).
+    public static func language(for locale: Locale) -> String? {
+        let identifier = locale.identifier(.bcp47)
+        if let known = languages.withLock({ $0[identifier] }) { return known.isEmpty ? nil : known }
+        let available = Bundle.module.localizations.filter { $0 != "Base" }
+        let match = Bundle.preferredLocalizations(from: available, forPreferences: [identifier]).first { language in
+            Bundle.module.url(forResource: language, withExtension: "lproj") != nil
+        }
+        languages.withLock { $0[identifier] = match ?? "" }
+        return match
+    }
+
+    private static let languages = Mutex<[String: String]>([:])
+
+    /// `key` in the catalog's language for `locale`, or `english` when the bundle has no table for it.
+    static func resolve(_ key: String, _ english: String, _ locale: Locale) -> String {
+        guard let language = language(for: locale),
+              let url = Bundle.module.url(forResource: language, withExtension: "lproj"),
+              let bundle = Bundle(url: url)
+        else { return english }
+        return bundle.localizedString(forKey: key, value: english, table: nil)
+    }
 }
 
 /// What VoiceOver's audio graph and its chart details read for one chart: the categories along it, by name, and
@@ -74,7 +146,10 @@ struct ChartDescription: AXChartDescriptorRepresentable {
     let categories: [String]
     let series: [Series]
     let format: ChartValueFormat
+    /// The language the descriptor's own words are in: the environment's, set by `chartAccessibility`.
+    var locale: Locale = .current
 
+    /// - Parameter series: A series with no name is called "Value" in the descriptor's language.
     init(title: String?, categories: [String], series: [Series], format: ChartValueFormat) {
         self.title = title
         self.categories = categories
@@ -87,7 +162,7 @@ struct ChartDescription: AXChartDescriptorRepresentable {
         self.init(
             title: title,
             categories: categories,
-            series: [Series(name: title ?? MisotoChartStrings.value, values: values, isContinuous: continuous)],
+            series: [Series(name: title ?? "", values: values, isContinuous: continuous)],
             format: format
         )
     }
@@ -97,7 +172,7 @@ struct ChartDescription: AXChartDescriptorRepresentable {
             title: title,
             summary: summary,
             xAxis: AXNumericDataAxisDescriptor(
-                title: MisotoChartStrings.category,
+                title: MisotoChartStrings.category(locale),
                 range: 0...Double(max(categories.count - 1, 1)),
                 gridlinePositions: [],
                 valueDescriptionProvider: { [categories] position in
@@ -105,7 +180,7 @@ struct ChartDescription: AXChartDescriptorRepresentable {
                 }
             ),
             yAxis: AXNumericDataAxisDescriptor(
-                title: series.count == 1 ? series[0].name : MisotoChartStrings.value,
+                title: series.count == 1 ? name(series[0]) : MisotoChartStrings.value(locale),
                 range: valueRange,
                 gridlinePositions: [],
                 valueDescriptionProvider: { [format] in format($0) }
@@ -113,7 +188,7 @@ struct ChartDescription: AXChartDescriptorRepresentable {
             additionalAxes: [],
             series: series.map { series in
                 AXDataSeriesDescriptor(
-                    name: series.name,
+                    name: name(series),
                     isContinuous: series.isContinuous,
                     dataPoints: categories.indices.map { index in
                         let value = series.values.indices.contains(index) ? series.values[index] : nil
@@ -126,6 +201,10 @@ struct ChartDescription: AXChartDescriptorRepresentable {
                 )
             }
         )
+    }
+
+    private func name(_ series: Series) -> String {
+        series.name.isEmpty ? MisotoChartStrings.value(locale) : series.name
     }
 
     /// SwiftUI keeps the descriptor it made and hands it back when the chart's data changes; without this
@@ -170,14 +249,16 @@ struct ChartDescription: AXChartDescriptorRepresentable {
             highest: categories[high.index],
             highestValue: format(high.value),
             lowest: categories[low.index],
-            lowestValue: format(low.value)
+            lowestValue: format(low.value),
+            locale: locale
         )
     }
 }
 
 extension View {
     /// Makes a chart one accessibility element: named, read by its selected mark or its summary, explored with
-    /// the audio graph, and stepped mark by mark with the adjustable action.
+    /// the audio graph, and stepped mark by mark with the adjustable action. Its own words ("Chart", "Highest …")
+    /// are in the environment's locale.
     func chartAccessibility(
         _ description: ChartDescription,
         reading: String?,
@@ -185,8 +266,25 @@ extension View {
         selection: @escaping () -> Int?,
         select: @escaping (Int?) -> Void
     ) -> some View {
-        accessibilityElement(children: .ignore)
-            .accessibilityLabel(description.title ?? MisotoChartStrings.chart)
+        modifier(ChartAccessibilityModifier(description: description, reading: reading, count: count, selection: selection, select: select))
+    }
+}
+
+private struct ChartAccessibilityModifier: ViewModifier {
+    let description: ChartDescription
+    let reading: String?
+    let count: Int
+    let selection: () -> Int?
+    let select: (Int?) -> Void
+
+    @Environment(\.locale) private var locale
+
+    func body(content: Content) -> some View {
+        var description = description
+        description.locale = locale
+        return content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(description.title ?? MisotoChartStrings.chart(locale))
             .accessibilityValue(reading ?? description.summary ?? "")
             .accessibilityChartDescriptor(description)
             .accessibilityAdjustableAction { direction in

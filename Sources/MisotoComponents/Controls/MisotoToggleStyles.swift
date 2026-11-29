@@ -76,7 +76,7 @@ public struct MisotoToggleStyle: ToggleStyle {
                         .frame(width: switchKnob, height: switchKnob)
                         .padding(switchPadding)
                 }
-                .hitTargetOutset()
+                .hitShapeOutset()
             case .check:
                 ZStack {
                     RoundedRectangle(cornerRadius: theme.radii.small, style: .continuous)
@@ -95,7 +95,7 @@ public struct MisotoToggleStyle: ToggleStyle {
                             .foregroundStyle(theme.colors.onAccent)
                     }
                 }
-                .hitTargetOutset()
+                .hitShapeOutset()
             }
         }
     }

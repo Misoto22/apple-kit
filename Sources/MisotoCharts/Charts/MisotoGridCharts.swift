@@ -26,6 +26,8 @@ public struct MisotoHeatGrid: View {
         let row: Int
         let label: String
         let value: Double?
+        /// What the cell carries inside it, when the matrix prints its names there.
+        var text: String?
     }
 
     public let layout: ChartHeatLayout
@@ -44,6 +46,13 @@ public struct MisotoHeatGrid: View {
     /// Today as a day of the calendar; nil when no day is marked.
     private let today: Int?
     private let external: Binding<Int?>?
+    private let opening: ChartHeatPage
+    private let readingPlacement: ChartHeatReading
+    private let centresShortSpan: Bool
+    private let countsFromZero: Bool
+    /// Whether the matrix prints its names inside its cells, and rings its highest cell.
+    private let labelsInside: Bool
+    private let marksPeak: Bool
 
     @ChartSelectionState private var selected: Int?
     @Environment(\.misotoTheme) private var theme
@@ -58,6 +67,16 @@ public struct MisotoHeatGrid: View {
     ///     part in the scale and cannot be selected.
     ///   - scale: How the shade is cut into steps. The default cuts at the quartiles of the values present, so
     ///     one exceptional day does not wash the rest of the year out.
+    ///   - opening: The page a span of more than a year opens on: the latest year, the busiest, or one named.
+    ///   - reading: Where the selected day and its value are printed: on a line reserved above the grid, or
+    ///     in the legend's place under it with no line reserved.
+    ///   - centersShortSpan: Centres a span too short to fill its container instead of leaving it against the
+    ///     leading edge, with its legend under it, and lets a span of eight weeks or fewer take squares up to
+    ///     24 pt: a month is five columns, and at 18 pt it is a stamp in a card.
+    ///   - countsFromZero: The values are counts, whose scale starts at nothing (plays, purchases): the legend
+    ///     leads with the empty shade and prints 0 at its low end, and `.busiest` weighs a year by its total.
+    ///     Off (a rate, whose days are measured or not), the legend runs from the least reading and `.busiest`
+    ///     weighs a year by its measured days.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     ///   - selection: The selected day, counted from `start`.
     public init(
@@ -66,6 +85,10 @@ public struct MisotoHeatGrid: View {
         calendar: Calendar = .current,
         today: Date? = nil,
         scale: ChartHeatScale = .quantile,
+        opening: ChartHeatPage = .latest,
+        reading: ChartHeatReading = .above,
+        centersShortSpan: Bool = false,
+        countsFromZero: Bool = false,
         color: Color? = nil,
         format: ChartValueFormat = .number,
         title: String? = nil,
@@ -100,15 +123,31 @@ public struct MisotoHeatGrid: View {
         self.scale = scale
         self.days = DayHeatCalendar(start: first, count: values.count, calendar: calendar)
         self.today = today.flatMap { calendar.dateComponents([.day], from: first, to: calendar.startOfDay(for: $0)).day }
+        self.opening = opening
+        self.readingPlacement = reading
+        self.centresShortSpan = centersShortSpan
+        self.countsFromZero = countsFromZero
+        self.labelsInside = false
+        self.marksPeak = false
         self.external = selection
         self._selected = ChartSelectionState(selection)
     }
 
     /// A matrix: `values[row][column]`, nil for a cell with no reading.
+    ///
+    /// - Parameters:
+    ///   - rows: The row names beside the grid. A matrix whose rows are all unnamed (`[""]`: one strip of
+    ///     twelve months) has no gutter for them.
+    ///   - cellLabels: What each cell carries inside it, `cellLabels[row][column]`: the month's initial in a
+    ///     strip of twelve months. With it the column names are not printed above the grid: they stay the
+    ///     cells' names in the callout and to VoiceOver ("August"), and the cell says the short form ("A").
+    ///   - marksPeak: Rings the cell with the highest value in the palette's accent.
     public init(
         rows: [String],
         columns: [String],
         values: [[Double?]],
+        cellLabels: [[String]]? = nil,
+        marksPeak: Bool = false,
         scale: ChartHeatScale = .linear,
         color: Color? = nil,
         format: ChartValueFormat = .number,
@@ -119,7 +158,10 @@ public struct MisotoHeatGrid: View {
         for row in rows.indices {
             for column in columns.indices {
                 let value = values.indices.contains(row) && values[row].indices.contains(column) ? values[row][column] : nil
-                cells.append(Cell(column: column, row: row, label: "\(rows[row]) \(columns[column])", value: value))
+                let text = cellLabels.flatMap { $0.indices.contains(row) && $0[row].indices.contains(column) ? $0[row][column] : nil }
+                // An unnamed row adds nothing to its cells' names.
+                let label = [rows[row], columns[column]].filter { !$0.isEmpty }.joined(separator: " ")
+                cells.append(Cell(column: column, row: row, label: label, value: value, text: text))
             }
         }
         self.layout = .matrix
@@ -134,6 +176,12 @@ public struct MisotoHeatGrid: View {
         self.scale = scale
         self.days = nil
         self.today = nil
+        self.opening = .latest
+        self.readingPlacement = .above
+        self.centresShortSpan = false
+        self.countsFromZero = false
+        self.labelsInside = cellLabels != nil
+        self.marksPeak = marksPeak
         self.external = selection
         self._selected = ChartSelectionState(selection)
     }
@@ -161,6 +209,10 @@ public struct MisotoHeatGrid: View {
                 color: color,
                 format: format,
                 title: title,
+                opening: opening,
+                readingPlacement: readingPlacement,
+                centresShortSpan: centresShortSpan,
+                countsFromZero: countsFromZero,
                 selection: external
             )
             // The whole board is laid out by the width: its gutters and headers are measured at the size its
@@ -180,14 +232,16 @@ public struct MisotoHeatGrid: View {
         return VStack(alignment: .leading, spacing: theme.spacing.xs) {
             ChartCallout(text: current.map(reading), anchor: anchor)
             VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                HStack(spacing: theme.spacing.xs) {
-                    // The same column the row names take, so the column names start where the cells do.
-                    HeatRowLabels(labels: rowLabels, rows: rows).frame(height: 0).hidden()
-                    HeatColumnLabels(labels: columnLabels, columns: columns)
-                        .frame(maxWidth: widestGrid)
+                if !labelsInside {
+                    HStack(spacing: theme.spacing.xs) {
+                        // The same column the row names take, so the column names start where the cells do.
+                        if namesRows { HeatRowLabels(labels: rowLabels, rows: rows).frame(height: 0).hidden() }
+                        HeatColumnLabels(labels: columnLabels, columns: columns)
+                            .frame(maxWidth: widestGrid)
+                    }
                 }
                 HStack(spacing: theme.spacing.xs) {
-                    HeatRowLabels(labels: rowLabels, rows: rows)
+                    if namesRows { HeatRowLabels(labels: rowLabels, rows: rows) }
                     HeatGridSizing(columns: columns, rows: rows) {
                     ChartEntrance { progress in
                         AnimatedValues([live]) { values in
@@ -217,7 +271,7 @@ public struct MisotoHeatGrid: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: cells.map(\.label), values: cells.map(\.value), format: format),
             reading: current.map(reading),
@@ -225,6 +279,19 @@ public struct MisotoHeatGrid: View {
             selection: { current },
             select: { selected = $0 }
         )
+    }
+
+    /// Whether any row has a name to print beside it.
+    private var namesRows: Bool { rowLabels.contains { !$0.isEmpty } }
+
+    /// The cell with the highest value, when the cells differ and it is to be ringed.
+    private var peak: Int? {
+        guard marksPeak else { return nil }
+        let measured = cells.indices.compactMap { index in cells[index].value.flatMap { $0.isFinite ? (index: index, value: $0) : nil } }
+        guard let high = measured.max(by: { $0.value < $1.value }), high.value > 0,
+              measured.count == 1 || high.value > (measured.map(\.value).min() ?? 0)
+        else { return nil }
+        return high.index
     }
 
     /// The grid at its largest cell: past this width the cells stop growing.
@@ -244,7 +311,23 @@ public struct MisotoHeatGrid: View {
     ) {
         let layout = grid(width: size.width)
         let radius = min(theme.radii.small / 2, layout.cell / 4)
+        let peak = peak
         for (index, cell) in cells.enumerated() {
+            defer {
+                if let text = cell.text, !text.isEmpty {
+                    // The name inside its cell: on the two darkest shades it turns to the colour that reads
+                    // on the tint.
+                    let level = cell.value == nil || !values.indices.contains(index) ? 0 : levels.level(values[index])
+                    let rect = layout.rect(column: cell.column, row: cell.row)
+                    context.label(
+                        text,
+                        at: CGPoint(x: rect.midX, y: rect.midY),
+                        anchor: .center,
+                        font: ink.labelFont,
+                        color: level >= 3 && progress >= 1 ? theme.colors.onAccent : ink.label
+                    )
+                }
+            }
             let rect = layout.rect(column: cell.column, row: cell.row)
             let path = Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
             // The other cells keep their shade while one is selected: the shade is the data, and a grid of
@@ -257,6 +340,15 @@ public struct MisotoHeatGrid: View {
             let shade = Double(level) / Double(ChartMetrics.heatLevels)
             if level > 0, local > 0 {
                 context.fill(path, with: .color(tint.opacity(shade * local * emphasis)))
+            }
+            if index == peak {
+                // The highest cell is the grid's one emphasised mark: ringed just inside its edge, so the
+                // finger's ring on the edge still shows when it lands here.
+                context.stroke(
+                    Path(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: max(radius - 1, 0), style: .continuous),
+                    with: .color(ink.accent(ink.value).opacity(local)),
+                    lineWidth: ChartMetrics.lineWidth * 0.75
+                )
             }
             if index == current {
                 context.stroke(path, with: .color(ink.value), lineWidth: ChartMetrics.lineWidth * 0.75)
@@ -359,13 +451,15 @@ struct HeatScale: View {
     /// Whether the empty shade leads the ramp: it does when the low end printed is nothing, and does not when
     /// the low end is the least value above nothing, whose shade is the first step.
     var includesEmpty = true
+    /// The low end as printed, when it is not `format(low)`: a bare "0" beside a high end that carries the unit.
+    var lowText: String?
 
     @Environment(\.misotoTheme) private var theme
     @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 10
 
     var body: some View {
         HStack(spacing: theme.spacing.xs) {
-            Text(verbatim: format(low))
+            Text(verbatim: lowText ?? format(low))
             ForEach((includesEmpty ? 0 : 1)...ChartMetrics.heatLevels, id: \.self) { level in
                 RoundedRectangle(cornerRadius: theme.radii.small / 4, style: .continuous)
                     .fill(theme.colors.skeleton)
@@ -481,7 +575,7 @@ public struct MisotoProportionStrip: View {
                 )
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
             reading: current.map(reading),
@@ -578,7 +672,7 @@ public struct MisotoRangeChart: View {
                                     let x = dot / 2 + RangeLayout.x(values[2][index], scale: scale, width: width)
                                     var layer = context
                                     layer.opacity = Double(local)
-                                    layer.ring(at: CGPoint(x: x, y: y), radius: dot / 2 + 1, color: ink.value)
+                                    layer.ring(at: CGPoint(x: x, y: y), radius: dot / 2 + 1, color: ink.accent(ink.value))
                                 }
                             }
                             .frame(height: dot + 6)
@@ -610,14 +704,14 @@ public struct MisotoRangeChart: View {
             }
             .chartDataAnimation(live, reduceMotion: reduceMotion)
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
                 categories: ranges.map(\.label),
                 series: [
-                    .init(name: MisotoChartStrings.value, values: ranges.map(\.high)),
-                    .init(name: MisotoChartStrings.value, values: ranges.map(\.low)),
+                    .init(name: "", values: ranges.map(\.high)),
+                    .init(name: "", values: ranges.map(\.low)),
                 ],
                 format: format
             ),

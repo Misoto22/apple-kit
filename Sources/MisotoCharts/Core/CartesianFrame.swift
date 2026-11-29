@@ -18,6 +18,10 @@ struct CartesianFrame<Plot: View>: View {
     var leadingScale: (scale: ChartScale, format: ChartValueFormat)?
     /// The labels under the plot when they are not one per category: the hour boundaries under hourly columns.
     var axis: CartesianAxis?
+    /// Where the value ticks stand, or whether they are printed at all.
+    var valueAxis: ChartValueAxis = .trailing
+    /// How closely the category labels may stand.
+    var axisLabels: ChartAxisLabels = .spaced
     let callout: String?
     let selected: Int?
     let select: (Int?, ChartPointer) -> Void
@@ -36,6 +40,8 @@ struct CartesianFrame<Plot: View>: View {
             reservesValueRow: reservesValueRow,
             leadingScale: leadingScale,
             axis: axis,
+            valueAxis: valueAxis,
+            axisLabels: axisLabels,
             callout: callout,
             selected: selected,
             select: select,
@@ -56,6 +62,8 @@ private struct CartesianBody<Plot: View>: View {
     let reservesValueRow: Bool
     let leadingScale: (scale: ChartScale, format: ChartValueFormat)?
     let axis: CartesianAxis?
+    let valueAxis: ChartValueAxis
+    let axisLabels: ChartAxisLabels
     let callout: String?
     let selected: Int?
     let select: (Int?, ChartPointer) -> Void
@@ -79,6 +87,10 @@ private struct CartesianBody<Plot: View>: View {
                 ValueAxisLabels(scale: leadingScale.scale, format: leadingScale.format.axis, topInset: topInset, alignment: .trailing)
                     .frame(height: height)
                     .alignmentGuide(.plotTop) { $0[.top] }
+            } else if valueAxis == .leading, !categories.isEmpty {
+                ValueAxisLabels(scale: scale, format: tickFormat.axis, topInset: topInset, alignment: .trailing)
+                    .frame(height: height)
+                    .alignmentGuide(.plotTop) { $0[.top] }
             }
             VStack(alignment: .leading, spacing: theme.spacing.xs) {
                 ChartCallout(text: callout, anchor: anchor)
@@ -100,6 +112,9 @@ private struct CartesianBody<Plot: View>: View {
                                 line.move(to: CGPoint(x: rect.minX, y: y))
                                 line.addLine(to: CGPoint(x: rect.maxX, y: y))
                                 let isBase = tick == 0 || (tick == scale.lower && scale.lower > 0)
+                                // With the axis hidden the gridlines have no numbers to carry: only the floor
+                                // is ruled.
+                                if valueAxis == .hidden, !isBase { continue }
                                 context.stroke(line, with: .color(isBase ? ink.baseline : ink.grid), lineWidth: ink.hairline)
                             }
                         }
@@ -124,10 +139,11 @@ private struct CartesianBody<Plot: View>: View {
                 CategoryAxisRow(
                     labels: axis?.labels ?? categories,
                     slots: axis?.slots ?? slots,
-                    candidates: axis?.candidates
+                    candidates: axis?.candidates,
+                    density: axisLabels
                 )
             }
-            if !categories.isEmpty {
+            if !categories.isEmpty, valueAxis == .trailing || (valueAxis == .leading && leadingScale != nil) {
                 ValueAxisLabels(scale: scale, format: tickFormat.axis, topInset: topInset)
                     .frame(height: height)
                     .alignmentGuide(.plotTop) { $0[.top] }
@@ -201,6 +217,7 @@ struct CategoryAxisRow: View {
     /// The labels allowed to print, for an axis with a natural period (the quarter points of a day); nil offers
     /// every one.
     var candidates: [Int]?
+    var density: ChartAxisLabels = .spaced
 
     @Environment(\.misotoTheme) private var theme
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 16
@@ -219,7 +236,11 @@ struct CategoryAxisRow: View {
             let texts = fitted.map { context.resolve(Text(verbatim: $0).font(font).foregroundStyle(color)) }
             let widths = texts.map { $0.measure(in: size).width }
             let centres = offered.map { slots.centre($0, count: labels.count, width: size.width) }
-            for placed in AxisLabelPlacement.place(centres: centres, widths: widths, width: size.width) {
+            // Packed, only the labels' own widths decide: twelve month numbers all print under twelve columns.
+            let placement = density == .packed
+                ? AxisLabelPlacement.place(centres: centres, widths: widths, width: size.width, minimumSpacing: 0, gap: AxisLabelPlacement.gap / 2)
+                : AxisLabelPlacement.place(centres: centres, widths: widths, width: size.width)
+            for placed in placement {
                 context.draw(texts[placed.slot], at: CGPoint(x: placed.x, y: size.height / 2), anchor: .leading)
             }
         }
@@ -236,6 +257,8 @@ struct TickAxisRow: View {
     /// Each tick's place as a share of the row, and its label.
     let ticks: [(fraction: CGFloat, label: String)]
     var mark: (fraction: CGFloat, label: String)?
+    /// The mark's colour; nil is the theme's ink.
+    var markColor: Color?
 
     @Environment(\.misotoTheme) private var theme
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 16
@@ -247,7 +270,7 @@ struct TickAxisRow: View {
             if let mark {
                 let width = context.measure(mark.label, font: font.weight(.medium)).width
                 let x = min(max(mark.fraction * size.width - width / 2, 0), max(size.width - width, 0))
-                context.label(mark.label, at: CGPoint(x: x, y: size.height / 2), anchor: .leading, font: font.weight(.medium), color: theme.colors.ink)
+                context.label(mark.label, at: CGPoint(x: x, y: size.height / 2), anchor: .leading, font: font.weight(.medium), color: markColor ?? theme.colors.ink)
                 taken = (x - AxisLabelPlacement.gap)...(x + width + AxisLabelPlacement.gap)
             }
             let widths = ticks.map { context.measure($0.label, font: font).width }
@@ -268,9 +291,10 @@ struct TickAxisRow: View {
 /// as "no data" rather than as a chart that failed to load.
 struct ChartEmptyLabel: View {
     @Environment(\.misotoTheme) private var theme
+    @Environment(\.locale) private var locale
 
     var body: some View {
-        Text(verbatim: MisotoChartStrings.noData)
+        Text(verbatim: MisotoChartStrings.noData(locale))
             .font(theme.typography.caption.font)
             .foregroundStyle(theme.colors.tertiaryInk)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -328,6 +352,8 @@ enum CartesianMarks {
         let color: Color
         /// The only categories that print a figure; nil prints every one that fits.
         var only: Set<Int>?
+        /// The colour of a highlighted category's figure; nil is `color`.
+        var accent: Color?
     }
 
     /// Bars growing from the baseline, each category starting a little after the one before it.
@@ -343,9 +369,17 @@ enum CartesianMarks {
         progress: CGFloat,
         selected: Int?,
         labels: ValueLabels?,
-        highlighted: Int? = nil
+        emphasis: ChartEmphasis = ChartEmphasis(),
+        accent: Color? = nil,
+        maximumBarWidth: CGFloat? = nil
     ) {
-        let marks = BarLayout.vertical(values: values, arrangement: arrangement, scale: scale, in: rect)
+        let marks = BarLayout.vertical(
+            values: values,
+            arrangement: arrangement,
+            scale: scale,
+            in: rect,
+            maximumBarWidth: maximumBarWidth ?? BarLayout.maximumBarWidth
+        )
         let categories = values.map(\.count).max() ?? 0
         let zero = scale.y(min(max(0, scale.lower), scale.upper), in: rect)
         for mark in marks where mark.rect.height > 0 {
@@ -356,7 +390,9 @@ enum CartesianMarks {
             if !mark.isOuter, grown.height > 2 { grown = grown.insetBy(dx: 0, dy: 0.5) }
             guard grown.height > 0 else { continue }
             let path = barPath(grown, radius: mark.isOuter ? radius : 0, roundsTop: rises)
-            let color = colors.isEmpty ? Color.primary : colors[mark.series % colors.count]
+            let own = colors.isEmpty ? Color.primary : colors[mark.series % colors.count]
+            // The category set apart takes the palette's accent, when it has one.
+            let color = emphasis.highlighted.contains(mark.category) ? accent ?? own : own
             context.fill(
                 path,
                 color: color,
@@ -364,8 +400,7 @@ enum CartesianMarks {
                 from: CGPoint(x: grown.midX, y: rises ? grown.minY : grown.maxY),
                 to: CGPoint(x: grown.midX, y: rises ? grown.maxY : grown.minY),
                 // One category set apart (the peak hour, the latest month): the rest stand a step back.
-                opacity: ChartSelectionRules.emphasis(mark.category, selected: selected)
-                    * (highlighted == nil || highlighted == mark.category ? 1 : ChartMetrics.secondTone)
+                opacity: ChartSelectionRules.emphasis(mark.category, selected: selected) * emphasis.tone(mark.category)
             )
         }
         guard let labels, arrangement != .percent, progress > 0 else { return }
@@ -413,7 +448,7 @@ enum CartesianMarks {
                 at: CGPoint(x: x, y: below ? grown.maxY + 3 : (onZero ? zero : grown.minY) - 3),
                 anchor: below ? .top : .bottom,
                 font: labels.font,
-                color: labels.color
+                color: emphasis.highlighted.contains(item.category) ? labels.accent ?? labels.color : labels.color
             )
         }
     }
@@ -436,7 +471,8 @@ enum CartesianMarks {
         ink: ChartInk,
         reference: Double? = nil,
         extremes: ValueLabels? = nil,
-        provisionalLast: Bool = false
+        provisionalLast: Bool = false,
+        measured: [[Bool]]? = nil
     ) {
         if let reference, reference.isFinite {
             // The line every point is read against: a mean, a target, a budget.
@@ -459,6 +495,12 @@ enum CartesianMarks {
         let points = tops.map { ChartPath.points($0, scale: scale, slots: slots, in: rect) }
         let baseline = scale.y(min(max(0, scale.lower), scale.upper), in: rect)
         let bleed = ChartMetrics.glowRadius * 2
+        // Which points of a series are readings. A stack has no gaps: a part that is missing is a part of nothing.
+        func readings(_ index: Int) -> [Bool] {
+            let count = points[index].count
+            guard !stacked, let measured, measured.indices.contains(index) else { return Array(repeating: true, count: count) }
+            return (0..<count).map { measured[index].indices.contains($0) ? measured[index][$0] : true }
+        }
 
         // The reveal: everything left of the progress, with room for a halo and a dot past the plot's edges.
         var revealed = context
@@ -467,18 +509,23 @@ enum CartesianMarks {
 
         if let area {
             for index in points.indices.reversed() where points[index].count > 1 {
-                let path = stacked && index > 0
-                    ? ChartPath.band(top: points[index], bottom: points[index - 1], interpolation: interpolation)
-                    : ChartPath.area(points[index], baseline: baseline, interpolation: interpolation)
                 let top = points[index].map(\.y).min() ?? rect.minY
-                revealed.fill(
-                    path,
-                    color: colors[index % colors.count],
-                    style: area,
-                    from: CGPoint(x: rect.midX, y: top),
-                    to: CGPoint(x: rect.midX, y: baseline),
-                    opacity: ChartMetrics.areaOpacity
-                )
+                // One area per run of readings: a gap in the line is a gap in the ground under it.
+                let paths = stacked && index > 0
+                    ? [ChartPath.band(top: points[index], bottom: points[index - 1], interpolation: interpolation)]
+                    : RangeBandLayout.runs(readings(index)).filter { $0.count > 1 }.map {
+                        ChartPath.area(Array(points[index][$0]), baseline: baseline, interpolation: interpolation)
+                    }
+                for path in paths {
+                    revealed.fill(
+                        path,
+                        color: colors[index % colors.count],
+                        style: area,
+                        from: CGPoint(x: rect.midX, y: top),
+                        to: CGPoint(x: rect.midX, y: baseline),
+                        opacity: ChartMetrics.areaOpacity
+                    )
+                }
             }
         }
         if let selected, let x = points.first.flatMap({ $0.indices.contains(selected) ? $0[selected].x : nil }) {
@@ -489,31 +536,41 @@ enum CartesianMarks {
         }
         for index in points.indices {
             let color = colors[index % colors.count]
+            let isReading = readings(index)
+            let count = points[index].count
             // A last point still running (a month seventeen days old) is not a point of the trend: the line
             // reaches it dashed and it is drawn hollow, so the trajectory does not end in a nose-dive.
-            let provisional = provisionalLast && points[index].count > 2
-            let settled = provisional ? Array(points[index].dropLast()) : points[index]
-            if settled.count > 1 {
-                revealed.stroke(ChartPath.line(settled, interpolation: interpolation), color: color, style: stroke)
+            let provisional = provisionalLast && count > 2 && isReading[count - 1]
+            let settled = provisional ? count - 1 : count
+            // The line is drawn one run of readings at a time: it breaks over a category nobody measured rather
+            // than slope across it.
+            let runs = RangeBandLayout.runs(Array(isReading.prefix(settled)))
+            for run in runs where run.count > 1 {
+                revealed.stroke(ChartPath.line(Array(points[index][run]), interpolation: interpolation), color: color, style: stroke)
             }
-            if provisional, let last = points[index].last, let before = settled.last {
-                var tail = Path()
-                tail.move(to: before)
-                tail.addLine(to: last)
-                revealed.stroke(tail, color: color, style: .dashed)
-                if selected != points[index].count - 1 {
+            if provisional, let last = points[index].last {
+                if isReading[count - 2] {
+                    var tail = Path()
+                    tail.move(to: points[index][count - 2])
+                    tail.addLine(to: last)
+                    revealed.stroke(tail, color: color, style: .dashed)
+                }
+                if selected != count - 1 {
                     revealed.ring(at: last, radius: ChartMetrics.dotRadius, color: color, lineWidth: ChartMetrics.lineWidth * 0.75)
                 }
             }
-            if showsPoints || points[index].count == 1 {
-                for point in settled {
+            // A reading alone between two gaps has no line to stand on: it is the point it is.
+            for run in runs where showsPoints || count == 1 || run.count == 1 {
+                for point in points[index][run] {
                     revealed.fill(dot(point, radius: ChartMetrics.dotRadius), with: .color(color))
                 }
             }
             if let extremes, index == 0, selected == nil, values.indices.contains(0) {
                 // The highest and the lowest settled point carry their values: a line with a shape and no
                 // figure on it leaves the reader the axis alone to judge by.
-                let measured = values[0].indices.dropLast(provisional ? 1 : 0).filter { values[0][$0].isFinite }
+                let measured = values[0].indices.dropLast(provisional ? 1 : 0).filter {
+                    values[0][$0].isFinite && isReading.indices.contains($0) && isReading[$0]
+                }
                 if let high = measured.max(by: { values[0][$0] < values[0][$1] }),
                    let low = measured.min(by: { values[0][$0] < values[0][$1] }),
                    values[0][high] > values[0][low] {
@@ -521,7 +578,7 @@ enum CartesianMarks {
                     figure(revealed, extremes.format(values[0][low]), at: points[0][low], above: false, in: rect, labels: extremes)
                 }
             }
-            if let selected, points[index].indices.contains(selected) {
+            if let selected, points[index].indices.contains(selected), isReading[selected] {
                 let point = points[index][selected]
                 revealed.ring(at: point, radius: ChartMetrics.selectedDotRadius, color: color)
             }
@@ -563,14 +620,18 @@ extension ChartInk {
     }
 }
 
-/// "Mar · 1,204" for one series, "Mar · Food 120 · Rent 300" for several.
-func calloutLine(category: String, series: [ChartSeries], index: Int, format: ChartValueFormat) -> String {
+/// "Mar · 1,204" for one series, "Mar · Food 120 · Rent 300" for several. A category a series has no reading
+/// for says so, in `locale`.
+func calloutLine(category: String, series: [ChartSeries], index: Int, format: ChartValueFormat, locale: Locale = .current) -> String {
+    func stated(_ value: Double) -> String {
+        value.isFinite ? format(value) : MisotoChartStrings.noReading(locale)
+    }
     let readings = series.compactMap { series -> String? in
         guard series.values.indices.contains(index) else { return nil }
-        return "\(series.name) \(format(series.values[index]))"
+        return "\(series.name) \(stated(series.values[index]))"
     }
     if series.count == 1, let only = series.first, only.values.indices.contains(index) {
-        return ChartCallout.line(category, format(only.values[index]))
+        return ChartCallout.line(category, stated(only.values[index]))
     }
     return ([category] + readings).filter { !$0.isEmpty }.joined(separator: " · ")
 }

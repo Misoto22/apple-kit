@@ -17,12 +17,21 @@ struct DayHeatBoard: View {
     let color: Color?
     let format: ChartValueFormat
     let title: String?
+    /// The page the grid opens on.
+    var opening: ChartHeatPage = .latest
+    /// Where the selected day's reading is printed.
+    var readingPlacement: ChartHeatReading = .above
+    /// Centres a span narrower than the container and lets a span of eight weeks or fewer take larger squares.
+    var centresShortSpan = false
+    /// The values are counts, whose scale starts at nothing: the legend leads with the empty shade and a 0.
+    var countsFromZero = false
 
     @ChartSelectionState private var selected: Int?
-    /// The page shown; nil is the latest.
+    /// The page shown; nil is the opening one.
     @State private var page: Int?
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
+    @Environment(\.locale) private var locale
     @ReduceMotion private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 12
     @ScaledMetric(relativeTo: .caption) private var headerHeight: CGFloat = 16
@@ -38,8 +47,16 @@ struct DayHeatBoard: View {
         color: Color?,
         format: ChartValueFormat,
         title: String?,
+        opening: ChartHeatPage = .latest,
+        readingPlacement: ChartHeatReading = .above,
+        centresShortSpan: Bool = false,
+        countsFromZero: Bool = false,
         selection: Binding<Int?>?
     ) {
+        self.opening = opening
+        self.readingPlacement = readingPlacement
+        self.centresShortSpan = centresShortSpan
+        self.countsFromZero = countsFromZero
         self.plan = plan
         self.labels = labels
         self.values = values
@@ -53,7 +70,18 @@ struct DayHeatBoard: View {
     }
 
     private var pages: [Range<Int>] { DayHeatLayout.pages(plan) }
-    private var pageIndex: Int { min(max(page ?? pages.count - 1, 0), max(pages.count - 1, 0)) }
+    private var pageIndex: Int {
+        let pages = pages
+        let opened = page ?? DayHeatLayout.openingPage(
+            opening,
+            pages: pages,
+            calendar: plan,
+            values: values,
+            countsDays: !countsFromZero,
+            today: today
+        )
+        return min(max(opened, 0), max(pages.count - 1, 0))
+    }
 
     private func isFuture(_ day: Int) -> Bool {
         today.map { day > $0 } ?? false
@@ -78,13 +106,22 @@ struct DayHeatBoard: View {
     private func reading(_ day: Int) -> String {
         ChartCallout.line(
             labels.indices.contains(day) ? labels[day] : "",
-            values.indices.contains(day) ? values[day].map { format($0) } ?? MisotoChartStrings.noReading : MisotoChartStrings.noReading
+            values.indices.contains(day)
+                ? values[day].map { format($0) } ?? MisotoChartStrings.noReading(locale)
+                : MisotoChartStrings.noReading(locale)
         )
     }
 
     /// The page's bands and where their squares go at `width`.
     private func board(_ range: Range<Int>, width: CGFloat) -> (bands: [Range<Int>], metrics: DayHeatLayout.Metrics) {
-        DayHeatLayout.board(range, calendar: plan, width: width, labelWidth: labelWidth, headerHeight: headerHeight)
+        DayHeatLayout.board(
+            range,
+            calendar: plan,
+            width: width,
+            labelWidth: labelWidth,
+            headerHeight: headerHeight,
+            centresShortSpan: centresShortSpan
+        )
     }
 
     private func frame(of day: Int, on board: (bands: [Range<Int>], metrics: DayHeatLayout.Metrics)) -> CGRect? {
@@ -109,15 +146,18 @@ struct DayHeatBoard: View {
                     range: range,
                     labelWidth: labelWidth,
                     headerHeight: headerHeight,
-                    callout: headerHeight + theme.spacing.xs
+                    callout: readingPlacement == .above ? headerHeight + theme.spacing.xs : 0,
+                    centresShortSpan: centresShortSpan
                 ) {
                     GeometryReader { proxy in
                         let board = board(range, width: proxy.size.width)
                         let anchor = current.flatMap { frame(of: $0, on: board) }.map { $0.midX / max(proxy.size.width, 1) } ?? 0.5
                         VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                            ChartCallout(text: current.map(reading), anchor: anchor)
-                                .frame(height: headerHeight)
-                                .frame(maxWidth: .infinity)
+                            if readingPlacement == .above {
+                                ChartCallout(text: current.map(reading), anchor: anchor)
+                                    .frame(height: headerHeight)
+                                    .frame(maxWidth: .infinity)
+                            }
                             ChartEntrance { progress in
                                 AnimatedValues(live) { animated in
                                     Canvas { context, _ in
@@ -154,46 +194,104 @@ struct DayHeatBoard: View {
                     select: { selected = $0.map { $0 + reachable.lowerBound } }
                 )
             }
-            footer(levels: levels, tint: tint, range: range)
+            if centresShortSpan, pages.count <= 1, !range.isEmpty {
+                // Under a block that sits in the middle of its card, the legend sits in the middle too.
+                DayHeatFooterPlacement(plan: plan, range: range, labelWidth: labelWidth, headerHeight: headerHeight) {
+                    footer(levels: levels, tint: tint, range: range, ink: ink)
+                }
+            } else {
+                footer(levels: levels, tint: tint, range: range, ink: ink)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
     }
 
     // MARK: - Footer
 
+    /// The legend's scale: from the least value above nothing, or, for counts, from the empty shade and a 0.
+    private func scale(levels: HeatLevels, tint: Color) -> some View {
+        HeatScale(
+            low: countsFromZero ? 0 : levels.least,
+            high: levels.peak,
+            tint: tint,
+            format: format,
+            includesEmpty: countsFromZero,
+            // Without a unit: the dark end beside it carries that.
+            lowText: countsFromZero ? Double(0).formatted(.number.locale(locale)) : nil
+        )
+        .fixedSize()
+    }
+
     /// The pager when there is more than one year, the today key when today is on the page, and the scale.
-    private func footer(levels: HeatLevels, tint: Color, range: Range<Int>) -> some View {
-        let scale = HeatScale(low: levels.least, high: levels.peak, tint: tint, format: format, includesEmpty: false)
-            .fixedSize()
-        // One row when it fits; with a pager and a long unit the scale takes a row of its own rather than be cut.
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: theme.spacing.md) {
-                keys(range: range)
+    @ViewBuilder
+    private func footer(levels: HeatLevels, tint: Color, range: Range<Int>, ink: ChartInk) -> some View {
+        let scale = scale(levels: levels, tint: tint)
+        if readingPlacement == .legend {
+            // The selected day's reading takes the legend's place, and the legend keeps its room, so nothing
+            // under the grid moves when a day is picked. The pager stays: a year can still be turned.
+            let legend = HStack(alignment: .center, spacing: theme.spacing.md) {
+                todayKey(range: range, ink: ink)
                 Spacer(minLength: 0)
                 scale
             }
-            VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                HStack(alignment: .center, spacing: theme.spacing.md) {
-                    keys(range: range)
-                    Spacer(minLength: 0)
+            .opacity(current == nil ? 1 : 0)
+            .overlay(alignment: .trailing) {
+                if let current {
+                    Text(verbatim: reading(current))
+                        .font(theme.typography.caption.font.monospacedDigit().weight(.medium))
+                        .foregroundStyle(theme.colors.ink)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transaction { $0.animation = nil }
+                        .accessibilityHidden(true)
                 }
-                scale.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: theme.spacing.md) {
+                    if pages.count > 1 { pager }
+                    legend
+                }
+                VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                    if pages.count > 1 { pager }
+                    legend
+                }
+            }
+        } else {
+            // One row when it fits; with a pager and a long unit the scale takes a row of its own rather than be cut.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: theme.spacing.md) {
+                    keys(range: range, ink: ink)
+                    Spacer(minLength: 0)
+                    scale
+                }
+                VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                    HStack(alignment: .center, spacing: theme.spacing.md) {
+                        keys(range: range, ink: ink)
+                        Spacer(minLength: 0)
+                    }
+                    scale.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         }
     }
 
     @ViewBuilder
-    private func keys(range: Range<Int>) -> some View {
+    private func keys(range: Range<Int>, ink: ChartInk) -> some View {
         if pages.count > 1 {
             pager
         }
+        todayKey(range: range, ink: ink)
+    }
+
+    @ViewBuilder
+    private func todayKey(range: Range<Int>, ink: ChartInk) -> some View {
         if let today, range.contains(today) {
             HStack(spacing: theme.spacing.xs) {
                 RoundedRectangle(cornerRadius: theme.radii.small / 4, style: .continuous)
-                    .strokeBorder(theme.colors.ink, lineWidth: ChartMetrics.lineWidth * 0.75)
+                    .strokeBorder(ink.accent(theme.colors.ink), lineWidth: ChartMetrics.lineWidth * 0.75)
                     .frame(width: swatch, height: swatch)
-                Text(verbatim: MisotoChartStrings.today)
+                Text(verbatim: MisotoChartStrings.today(locale))
                     .font(theme.typography.caption.font)
                     .foregroundStyle(theme.colors.secondaryInk)
                     .lineLimit(1)
@@ -206,13 +304,13 @@ struct DayHeatBoard: View {
     private var pager: some View {
         let years = plan.yearNames
         return HStack(spacing: theme.spacing.xs) {
-            step(MisotoChartStrings.previous, symbol: "chevron.left", to: pageIndex - 1)
+            step(MisotoChartStrings.previous(locale), symbol: "chevron.left", to: pageIndex - 1)
             Text(verbatim: years.indices.contains(pageIndex) ? years[pageIndex] : "")
                 .font(theme.typography.caption.font.monospacedDigit().weight(.medium))
                 .foregroundStyle(theme.colors.ink)
                 .lineLimit(1)
                 .transaction { $0.animation = nil }
-            step(MisotoChartStrings.next, symbol: "chevron.right", to: pageIndex + 1)
+            step(MisotoChartStrings.next(locale), symbol: "chevron.right", to: pageIndex + 1)
         }
     }
 
@@ -226,7 +324,7 @@ struct DayHeatBoard: View {
                 .font(theme.typography.caption.font.weight(.semibold))
                 .foregroundStyle(enabled ? theme.colors.ink : theme.colors.tertiaryInk)
                 .frame(width: swatch * 2, height: swatch * 2)
-                .hitTargetOutset()
+                .hitShapeOutset()
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -248,16 +346,23 @@ struct DayHeatBoard: View {
         let metrics = board.metrics
         let radius = min(theme.radii.small / 2, metrics.cell / 4)
         let font = ink.labelFont
+        let crossesYears = DayHeatLayout.crossesYears(range, calendar: plan)
         for (band, days) in board.bands.enumerated() {
             let grid = metrics.gridFrame(band: band)
             // The month names over the columns their first days fall in; one that would run into the name
-            // before it is dropped.
+            // before it is dropped. On a page that crosses a year, January prints the year instead.
             var cursor: CGFloat = -.infinity
-            for label in DayHeatLayout.monthLabels(days, calendar: plan) {
+            for label in DayHeatLayout.monthHeaders(days, calendar: plan, crossesYears: crossesYears) {
                 let x = metrics.frame(band: band, week: label.column, weekday: 0).minX
                 guard x >= cursor else { continue }
-                context.label(label.name, at: CGPoint(x: x, y: metrics.bandY(band) + metrics.headerHeight / 2), anchor: .leading, font: font, color: ink.label)
-                cursor = x + context.measure(label.name, font: font).width + AxisLabelPlacement.gap
+                context.label(
+                    label.name,
+                    at: CGPoint(x: x, y: metrics.bandY(band) + metrics.headerHeight / 2),
+                    anchor: .leading,
+                    font: label.isYear ? ink.valueFont : font,
+                    color: label.isYear ? ink.value : ink.label
+                )
+                cursor = x + context.measure(label.name, font: label.isYear ? ink.valueFont : font).width + AxisLabelPlacement.gap
             }
             for (row, name) in weekdays.enumerated() where !name.isEmpty {
                 let cell = metrics.frame(band: band, week: 0, weekday: row)
@@ -282,7 +387,7 @@ struct DayHeatBoard: View {
                     }
                 }
                 if day == today {
-                    context.stroke(Path(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: radius, style: .continuous), with: .color(ink.value), lineWidth: ChartMetrics.lineWidth * 0.75)
+                    context.stroke(Path(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: radius, style: .continuous), with: .color(ink.accent(ink.value)), lineWidth: ChartMetrics.lineWidth * 0.75)
                 }
             }
         }
@@ -310,18 +415,69 @@ private struct DayHeatSizing: Layout {
     let range: Range<Int>
     let labelWidth: CGFloat
     let headerHeight: CGFloat
-    /// The callout's line and the space under it.
+    /// The callout's line and the space under it; nothing when the reading is printed in the legend.
     let callout: CGFloat
+    var centresShortSpan = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 320
-        let board = DayHeatLayout.board(range, calendar: plan, width: width, labelWidth: labelWidth, headerHeight: headerHeight)
+        let board = DayHeatLayout.board(
+            range,
+            calendar: plan,
+            width: width,
+            labelWidth: labelWidth,
+            headerHeight: headerHeight,
+            centresShortSpan: centresShortSpan
+        )
         return CGSize(width: width, height: callout + board.metrics.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for subview in subviews {
             subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
+
+/// Places the legend of a centred day grid: in the middle of the row when the block above it stands clear of the
+/// edges, across the row as usual when the block fills it.
+private struct DayHeatFooterPlacement: Layout {
+    let plan: DayHeatCalendar
+    let range: Range<Int>
+    let labelWidth: CGFloat
+    let headerHeight: CGFloat
+
+    private func isInset(_ width: CGFloat) -> Bool {
+        DayHeatLayout.board(
+            range,
+            calendar: plan,
+            width: width,
+            labelWidth: labelWidth,
+            headerHeight: headerHeight,
+            centresShortSpan: true
+        ).metrics.inset > 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            guard isInset(bounds.width) else {
+                subview.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+                continue
+            }
+            // At its own width (its spacers closed), in the middle; never wider than the row.
+            let ideal = subview.sizeThatFits(.unspecified)
+            let width = min(ideal.width, bounds.width)
+            subview.place(
+                at: CGPoint(x: bounds.midX, y: bounds.minY),
+                anchor: .top,
+                proposal: ProposedViewSize(width: width, height: nil)
+            )
         }
     }
 }
