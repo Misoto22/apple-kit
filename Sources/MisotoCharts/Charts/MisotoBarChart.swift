@@ -1,0 +1,291 @@
+import MisotoMotion
+import MisotoTheme
+import SwiftUI
+
+/// Bars over categories: vertical columns on a value axis, or horizontal rows that print their own values.
+/// Several series share a category side by side, stacked, or as shares of a whole.
+///
+/// The bars grow from the baseline when the chart arrives and sink back when it collapses; a tap or a scrub
+/// names one category on the line above the plot.
+public struct MisotoBarChart: View {
+    public enum Orientation: Sendable, Hashable {
+        /// Columns over a value axis with category labels beneath.
+        case vertical
+        /// One row per category, its name and value printed above its bar: for long names and ranked lists.
+        case horizontal
+    }
+
+    private let categories: [String]
+    private let series: [ChartSeries]
+    private let orientation: Orientation
+    private let arrangement: ChartBarArrangement
+    private let fill: ChartFill
+    private let showsValues: Bool
+    private let format: ChartValueFormat
+    private let height: CGFloat
+    private let title: String?
+
+    @ChartSelectionState private var selected: Int?
+    @Environment(\.misotoTheme) private var theme
+    @Environment(\.chartPalette) private var palette
+    @ReduceMotion private var reduceMotion
+
+    /// - Parameters:
+    ///   - categories: The names along the axis, in order.
+    ///   - series: One or more runs of values, each one value per category.
+    ///   - showsValues: Prints each bar's value on its end (vertical); horizontal rows always print theirs.
+    ///   - height: The plot's height for vertical bars; horizontal rows take the height their rows need.
+    ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
+    ///   - selection: The selected category, when the caller wants to read or drive it.
+    public init(
+        categories: [String],
+        series: [ChartSeries],
+        orientation: Orientation = .vertical,
+        arrangement: ChartBarArrangement = .grouped,
+        fill: ChartFill = .solid,
+        showsValues: Bool = false,
+        format: ChartValueFormat = .number,
+        height: CGFloat = 180,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        self.categories = categories
+        self.series = series
+        self.orientation = orientation
+        self.arrangement = arrangement
+        self.fill = fill
+        self.showsValues = showsValues
+        self.format = format
+        self.height = height
+        self.title = title
+        self._selected = ChartSelectionState(selection)
+    }
+
+    /// One series from labelled values.
+    public init(
+        _ data: [ChartDatum],
+        orientation: Orientation = .vertical,
+        fill: ChartFill = .solid,
+        showsValues: Bool = false,
+        format: ChartValueFormat = .number,
+        height: CGFloat = 180,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        self.init(
+            categories: data.map(\.label),
+            series: [ChartSeries(title ?? "", values: data.map(\.value), color: data.first?.color)],
+            orientation: orientation,
+            fill: fill,
+            showsValues: showsValues,
+            format: format,
+            height: height,
+            title: title,
+            selection: selection
+        )
+    }
+
+    private var values: [[Double]] { series.map(\.values) }
+
+    private var scale: ChartScale {
+        switch arrangement {
+        case .grouped: .nice(values.flatMap { $0 })
+        case .stacked: .nice(BarLayout.stackTotals(values))
+        case .percent: .unit
+        }
+    }
+
+    private var current: Int? { ChartSelectionRules.valid(selected, count: categories.count) }
+
+    private func reading(_ index: Int) -> String {
+        let shown = arrangement == .percent
+            ? zip(series, BarLayout.shares(values)).map { ChartSeries($0.name, values: $1) }
+            : series
+        return calloutLine(
+            category: categories[index],
+            series: shown,
+            index: index,
+            format: arrangement == .percent ? .percent : format
+        )
+    }
+
+    public var body: some View {
+        let ink = ChartInk(theme: theme, palette: palette)
+        let colors = ink.colors(series)
+        VStack(alignment: .leading, spacing: theme.spacing.sm) {
+            ChartEntrance { progress in
+                switch orientation {
+                case .vertical:
+                    vertical(ink: ink, colors: colors, progress: progress)
+                case .horizontal:
+                    AnimatedValues(values) { live in
+                        HorizontalBars(
+                            categories: categories,
+                            series: series,
+                            live: live,
+                            colors: colors,
+                            arrangement: arrangement,
+                            fill: fill,
+                            format: format,
+                            progress: progress,
+                            selected: current,
+                            select: { selected = ChartSelectionRules.afterTap($0, current: current) }
+                        )
+                    }
+                    .chartDataAnimation(values, reduceMotion: reduceMotion)
+                }
+            }
+            if series.count > 1 {
+                ChartLegend(items: series.indices.map { .init(id: $0, name: series[$0].name, color: colors[$0]) })
+            }
+        }
+        .sensoryFeedback(.selection, trigger: current)
+        .chartAccessibility(
+            ChartDescription(
+                title: title,
+                categories: categories,
+                series: series.map { .init(name: $0.name.isEmpty ? MisotoChartStrings.value : $0.name, values: $0.values) },
+                format: format
+            ),
+            reading: current.map(reading),
+            count: categories.count,
+            selection: { current },
+            select: { selected = $0 }
+        )
+    }
+
+    private func vertical(ink: ChartInk, colors: [Color], progress: CGFloat) -> some View {
+        let scale = scale
+        return CartesianFrame(
+            scale: scale,
+            tickFormat: arrangement == .percent ? .percent : format,
+            categories: categories,
+            slots: .bands,
+            height: height,
+            reservesValueRow: showsValues && arrangement != .percent,
+            callout: current.map(reading),
+            selected: current,
+            select: { selected = $0 }
+        ) { rect in
+            AnimatedValues(values) { live in
+                Canvas { context, _ in
+                    CartesianMarks.bars(
+                        context,
+                        in: rect,
+                        values: live,
+                        colors: colors,
+                        arrangement: arrangement,
+                        scale: scale,
+                        fill: fill,
+                        radius: theme.radii.small / 2,
+                        progress: progress,
+                        selected: current,
+                        labels: showsValues ? .init(format: format, font: ink.valueFont, color: ink.value) : nil
+                    )
+                }
+            }
+            .chartDataAnimation(values, reduceMotion: reduceMotion)
+        }
+    }
+}
+
+/// One row per category: its name and its value printed above a bar that grows from the leading edge.
+private struct HorizontalBars: View {
+    let categories: [String]
+    let series: [ChartSeries]
+    let live: [[Double]]
+    let colors: [Color]
+    let arrangement: ChartBarArrangement
+    let fill: ChartFill
+    let format: ChartValueFormat
+    let progress: CGFloat
+    let selected: Int?
+    let select: (Int) -> Void
+
+    @Environment(\.misotoTheme) private var theme
+    @Environment(\.chartPalette) private var palette
+
+    private func value(_ series: [Double], _ index: Int) -> Double {
+        series.indices.contains(index) && series[index].isFinite ? series[index] : 0
+    }
+
+    /// The printed figure of a row: its value, its total when stacked, or each series' value when grouped.
+    private func figure(_ index: Int) -> String {
+        let values = series.map { value($0.values, index) }
+        switch arrangement {
+        case .grouped:
+            return values.map { format($0) }.joined(separator: " / ")
+        case .stacked, .percent:
+            return format(values.reduce(0, +))
+        }
+    }
+
+    var body: some View {
+        let ink = ChartInk(theme: theme, palette: palette)
+        let targets = series.map(\.values)
+        // The scale is the settled data's, so the bars travel under the scale they will end on.
+        let upper: Double = switch arrangement {
+        case .grouped: ChartScale.nice(targets.flatMap { $0 }).upper
+        case .stacked: ChartScale.nice(BarLayout.stackTotals(targets)).upper
+        case .percent: 1
+        }
+        let data = arrangement == .percent ? BarLayout.shares(live) : live
+        let rows = arrangement == .grouped ? max(series.count, 1) : 1
+        let bar = arrangement == .grouped && series.count > 1 ? ChartMetrics.trackHeight * 0.75 : ChartMetrics.trackHeight
+        VStack(alignment: .leading, spacing: theme.spacing.sm) {
+            ForEach(categories.indices, id: \.self) { index in
+                VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: theme.spacing.sm) {
+                        Text(verbatim: categories[index])
+                            .font(theme.typography.caption.font)
+                            .foregroundStyle(theme.colors.secondaryInk)
+                            .lineLimit(1)
+                        Spacer(minLength: theme.spacing.sm)
+                        Text(verbatim: figure(index))
+                            .font(ink.valueFont)
+                            .foregroundStyle(theme.colors.ink)
+                            .lineLimit(1)
+                    }
+                    Canvas { context, size in
+                        let local = CGFloat(ChartStagger.local(Double(progress), index: index, count: categories.count))
+                        for row in 0..<rows {
+                            let y = CGFloat(row) * (bar + BarLayout.groupGap)
+                            let track = CGRect(x: 0, y: y, width: size.width, height: bar)
+                            context.fill(Path(roundedRect: track, cornerRadius: bar / 2), with: .color(ink.track))
+                            let drawn = arrangement == .grouped ? [row] : Array(data.indices)
+                            let widths = drawn.map { seriesIndex -> CGFloat in
+                                let share = upper > 0 ? max(value(data[seriesIndex], index), 0) / upper : 0
+                                return CGFloat(min(share, 1)) * size.width * local
+                            }
+                            let total = min(widths.reduce(0, +), size.width)
+                            guard total > 0 else { continue }
+                            // One round-ended bar, cut into its series: the clip rounds both ends.
+                            var clipped = context
+                            clipped.clip(to: Path(
+                                roundedRect: CGRect(x: 0, y: y, width: max(total, bar), height: bar),
+                                cornerRadius: bar / 2
+                            ))
+                            var x: CGFloat = 0
+                            for (position, seriesIndex) in drawn.enumerated() where widths[position] > 0 {
+                                let gap: CGFloat = position == drawn.count - 1 ? 0 : 1
+                                let rect = CGRect(x: x, y: y, width: max(widths[position] - gap, 0), height: bar)
+                                clipped.fill(
+                                    Path(rect),
+                                    color: colors[seriesIndex % colors.count],
+                                    style: fill,
+                                    from: CGPoint(x: rect.maxX, y: rect.midY),
+                                    to: CGPoint(x: rect.minX, y: rect.midY)
+                                )
+                                x += widths[position]
+                            }
+                        }
+                    }
+                    .frame(height: CGFloat(rows) * bar + CGFloat(rows - 1) * BarLayout.groupGap)
+                }
+                .opacity(ChartSelectionRules.emphasis(index, selected: selected))
+                .contentShape(Rectangle())
+                .onTapGesture { select(index) }
+            }
+        }
+    }
+}

@@ -48,7 +48,7 @@ jobs:
             SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
       - name: Build Extension-safe products (APPLICATION_EXTENSION_API_ONLY=YES)
         run: |
-          for scheme in MisotoFoundation MisotoTheme MisotoMotion MisotoLayout MisotoBehavior MisotoComponents; do
+          for scheme in MisotoFoundation MisotoTheme MisotoMotion MisotoLayout MisotoBehavior MisotoComponents MisotoCharts; do
             xcodebuild build -scheme "$scheme" \
               -destination 'generic/platform=iOS Simulator' \
               APPLICATION_EXTENSION_API_ONLY=YES \

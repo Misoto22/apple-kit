@@ -1,0 +1,578 @@
+import MisotoMotion
+import MisotoTheme
+import SwiftUI
+
+/// How a heat grid's cells are arranged.
+public enum ChartHeatLayout: Sendable, Hashable {
+    /// Consecutive days as columns of weeks, a row per weekday: a contribution calendar.
+    case calendar
+    /// Named rows over named columns: hours by weekday, categories by month.
+    case matrix
+}
+
+/// Intensity over a grid of cells, each shaded on a stepped scale printed beneath: a year of days, a week of
+/// hours.
+///
+/// The cells arrive column by column and leave the same way. A tap or a scrub names one cell and its value on
+/// the line above.
+public struct MisotoHeatGrid: View {
+    private struct Cell {
+        let column: Int
+        let row: Int
+        let label: String
+        let value: Double?
+    }
+
+    public let layout: ChartHeatLayout
+    private let cells: [Cell]
+    private let columns: Int
+    private let rows: Int
+    private let rowLabels: [String]
+    /// The columns that carry a label above them, and the label.
+    private let columnLabels: [(column: Int, text: String)]
+    private let color: Color?
+    private let format: ChartValueFormat
+    private let title: String?
+
+    @ChartSelectionState private var selected: Int?
+    @Environment(\.misotoTheme) private var theme
+    @Environment(\.chartPalette) private var palette
+    @ReduceMotion private var reduceMotion
+
+    /// A calendar: `values` are consecutive days from `start`, nil for a day with no reading.
+    ///
+    /// - Parameters:
+    ///   - calendar: Decides the first day of the week (the top row), the month names and the day labels.
+    ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
+    public init(
+        days values: [Double?],
+        startingOn start: Date,
+        calendar: Calendar = .current,
+        color: Color? = nil,
+        format: ChartValueFormat = .number,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        let first = calendar.startOfDay(for: start)
+        let offset = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+        let dayFormat = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: calendar.locale ?? .current, calendar: calendar)
+        var cells: [Cell] = []
+        var months: [(column: Int, text: String)] = []
+        for index in values.indices {
+            guard let date = calendar.date(byAdding: .day, value: index, to: first) else { continue }
+            let place = HeatGridLayout.calendarCell(index, offset: offset)
+            cells.append(Cell(column: place.column, row: place.row, label: date.formatted(dayFormat), value: values[index]))
+            // A month is named over the column its first day falls in.
+            if calendar.component(.day, from: date) == 1 || index == 0 {
+                let name = calendar.shortMonthSymbols[calendar.component(.month, from: date) - 1]
+                if months.last?.column != place.column { months.append((place.column, name)) }
+            }
+        }
+        let symbols = calendar.veryShortWeekdaySymbols
+        self.layout = .calendar
+        self.cells = cells
+        self.columns = HeatGridLayout.calendarColumns(count: values.count, offset: offset)
+        self.rows = 7
+        // Every other weekday is named; seven names beside seven small cells would crowd them.
+        self.rowLabels = (0..<7).map { $0 % 2 == 0 ? symbols[($0 + calendar.firstWeekday - 1) % 7] : "" }
+        self.columnLabels = months
+        self.color = color
+        self.format = format
+        self.title = title
+        self._selected = ChartSelectionState(selection)
+    }
+
+    /// A matrix: `values[row][column]`, nil for a cell with no reading.
+    public init(
+        rows: [String],
+        columns: [String],
+        values: [[Double?]],
+        color: Color? = nil,
+        format: ChartValueFormat = .number,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        var cells: [Cell] = []
+        for row in rows.indices {
+            for column in columns.indices {
+                let value = values.indices.contains(row) && values[row].indices.contains(column) ? values[row][column] : nil
+                cells.append(Cell(column: column, row: row, label: "\(rows[row]) \(columns[column])", value: value))
+            }
+        }
+        self.layout = .matrix
+        self.cells = cells
+        self.columns = columns.count
+        self.rows = rows.count
+        self.rowLabels = rows
+        self.columnLabels = columns.indices.map { ($0, columns[$0]) }
+        self.color = color
+        self.format = format
+        self.title = title
+        self._selected = ChartSelectionState(selection)
+    }
+
+    private var current: Int? { ChartSelectionRules.valid(selected, count: cells.count) }
+    private var maximum: Double { cells.compactMap(\.value).filter(\.isFinite).max() ?? 0 }
+
+    private func reading(_ index: Int) -> String {
+        ChartCallout.line(cells[index].label, cells[index].value.map { format($0) } ?? "–")
+    }
+
+    private func grid(width: CGFloat) -> HeatGridLayout {
+        HeatGridLayout(columns: columns, rows: rows, width: width, gap: ChartMetrics.cellGap)
+    }
+
+    public var body: some View {
+        let ink = ChartInk(theme: theme, palette: palette)
+        let tint = ink.series(0, explicit: color)
+        let live = cells.map { $0.value ?? 0 }
+        let anchor: CGFloat = current.map { (CGFloat(cells[$0].column) + 0.5) / CGFloat(max(columns, 1)) } ?? 0.5
+        VStack(alignment: .leading, spacing: theme.spacing.xs) {
+            ChartCallout(text: current.map(reading), anchor: anchor)
+            VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                HStack(spacing: theme.spacing.xs) {
+                    // The same column the row names take, so the column names start where the cells do.
+                    HeatRowLabels(labels: rowLabels, rows: rows).frame(height: 0).hidden()
+                    HeatColumnLabels(labels: columnLabels, columns: columns)
+                        .frame(maxWidth: widestGrid)
+                }
+                HStack(spacing: theme.spacing.xs) {
+                    HeatRowLabels(labels: rowLabels, rows: rows)
+                    ChartEntrance { progress in
+                        AnimatedValues([live]) { values in
+                            Canvas { context, size in
+                                draw(context, size: size, values: values.first ?? [], tint: tint, ink: ink, progress: progress)
+                            }
+                        }
+                        .chartDataAnimation([live], reduceMotion: reduceMotion)
+                    }
+                    .aspectRatio(gridAspect, contentMode: .fit)
+                    .frame(maxWidth: widestGrid)
+                    .overlay {
+                        GeometryReader { proxy in
+                            Color.clear.chartPointer { point, pointer in
+                                let place = grid(width: proxy.size.width).cell(at: point, clamped: pointer == .scrub)
+                                let hit = place.flatMap { place in
+                                    cells.firstIndex { $0.column == place.column && $0.row == place.row }
+                                }
+                                selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                            }
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .dynamicTypeSize(...ChartMetrics.geometryTextCeiling)
+            HeatScale(maximum: maximum, tint: tint, format: format)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sensoryFeedback(.selection, trigger: current)
+        .chartAccessibility(
+            ChartDescription(title: title, categories: cells.map(\.label), values: cells.map(\.value), format: format),
+            reading: current.map(reading),
+            count: cells.count,
+            selection: { current },
+            select: { selected = $0 }
+        )
+    }
+
+    /// The grid at its largest cell: past this width the cells stop growing.
+    private var widestGrid: CGFloat {
+        let layout = HeatGridLayout(columns: columns, rows: rows, width: .infinity, gap: ChartMetrics.cellGap)
+        return CGFloat(columns) * (layout.maximumCell + ChartMetrics.cellGap) - ChartMetrics.cellGap
+    }
+
+    /// The grid's width over its height, the gaps counted, so the canvas is exactly as tall as its rows.
+    private var gridAspect: CGFloat {
+        // The gap is a fixed share of a cell at the size the ratio is taken at; the canvas refits to its width.
+        let cell: CGFloat = 12
+        let gap = ChartMetrics.cellGap
+        let width = CGFloat(columns) * (cell + gap) - gap
+        let height = CGFloat(rows) * (cell + gap) - gap
+        return height > 0 ? max(width, 1) / height : 1
+    }
+
+    private func draw(
+        _ context: GraphicsContext,
+        size: CGSize,
+        values: [Double],
+        tint: Color,
+        ink: ChartInk,
+        progress: CGFloat
+    ) {
+        let layout = grid(width: size.width)
+        let radius = min(theme.radii.small / 2, layout.cell / 4)
+        let top = maximum
+        for (index, cell) in cells.enumerated() {
+            let rect = layout.rect(column: cell.column, row: cell.row)
+            let path = Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
+            let emphasis = ChartSelectionRules.emphasis(index, selected: current)
+            context.fill(path, with: .color(ink.track.opacity(emphasis)))
+            guard cell.value != nil, values.indices.contains(index) else { continue }
+            let level = HeatGridLayout.level(values[index], maximum: top, levels: ChartMetrics.heatLevels)
+            let local = ChartStagger.local(Double(progress), index: cell.column, count: columns)
+            let shade = Double(level) / Double(ChartMetrics.heatLevels)
+            if level > 0, local > 0 {
+                context.fill(path, with: .color(tint.opacity(shade * local * emphasis)))
+            }
+            if index == current {
+                context.stroke(path, with: .color(ink.value), lineWidth: ChartMetrics.lineWidth * 0.75)
+            }
+        }
+    }
+}
+
+/// The names beside a heat grid's rows, each centred on its row. The column is as wide as its widest name.
+private struct HeatRowLabels: View {
+    let labels: [String]
+    let rows: Int
+
+    @Environment(\.misotoTheme) private var theme
+
+    var body: some View {
+        let font = theme.typography.caption.font
+        ZStack {
+            ForEach(labels.indices, id: \.self) { Text(verbatim: labels[$0]).font(font).hidden() }
+        }
+        .frame(maxHeight: .infinity)
+        .overlay {
+            GeometryReader { proxy in
+                // The rows share the grid's height, which this column is laid beside.
+                let pitch = proxy.size.height / CGFloat(max(rows, 1))
+                ForEach(labels.indices, id: \.self) { index in
+                    Text(verbatim: labels[index])
+                        .font(font)
+                        .foregroundStyle(theme.colors.secondaryInk)
+                        .fixedSize()
+                        .frame(width: proxy.size.width, alignment: .trailing)
+                        .position(x: proxy.size.width / 2, y: (CGFloat(index) + 0.5) * pitch)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The names over a heat grid's columns: each starts at its column and is dropped when it would run into the
+/// one before it.
+private struct HeatColumnLabels: View {
+    let labels: [(column: Int, text: String)]
+    let columns: Int
+
+    @Environment(\.misotoTheme) private var theme
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 16
+
+    var body: some View {
+        let font = theme.typography.caption.font
+        let color = theme.colors.secondaryInk
+        Canvas { context, size in
+            let layout = HeatGridLayout(columns: columns, rows: 1, width: size.width, gap: ChartMetrics.cellGap)
+            var cursor: CGFloat = -.infinity
+            for label in labels {
+                let text = context.resolve(Text(verbatim: label.text).font(font).foregroundStyle(color))
+                let width = text.measure(in: size).width
+                let rect = layout.rect(column: label.column, row: 0)
+                // A name narrower than its cell sits centred on it; a wider one starts with its column.
+                let x = width <= rect.width ? rect.midX - width / 2 : min(rect.minX, max(size.width - width, 0))
+                guard x >= cursor else { continue }
+                context.draw(text, at: CGPoint(x: x, y: size.height / 2), anchor: .leading)
+                cursor = x + width + AxisLabelPlacement.gap
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The grid's shades from none to the most, between the values they stand for.
+private struct HeatScale: View {
+    let maximum: Double
+    let tint: Color
+    let format: ChartValueFormat
+
+    @Environment(\.misotoTheme) private var theme
+    @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 10
+
+    var body: some View {
+        HStack(spacing: theme.spacing.xs) {
+            Text(verbatim: format(0))
+            ForEach(0...ChartMetrics.heatLevels, id: \.self) { level in
+                RoundedRectangle(cornerRadius: theme.radii.small / 4, style: .continuous)
+                    .fill(theme.colors.skeleton)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: theme.radii.small / 4, style: .continuous)
+                            .fill(tint.opacity(Double(level) / Double(ChartMetrics.heatLevels)))
+                    )
+                    .frame(width: swatch, height: swatch)
+            }
+            Text(verbatim: format(maximum))
+        }
+        .font(theme.typography.caption.font.monospacedDigit())
+        .foregroundStyle(theme.colors.secondaryInk)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Shares of a whole as one thin strip of segments, each named with its value and share beneath: the quiet
+/// counterpart to a donut, for a row in a list or the top of a card.
+///
+/// The segments grow from the leading edge. A tap or a scrub names one on the line above.
+public struct MisotoProportionStrip: View {
+    private let data: [ChartDatum]
+    private let showsLegend: Bool
+    private let format: ChartValueFormat
+    private let title: String?
+
+    @ChartSelectionState private var selected: Int?
+    @Environment(\.misotoTheme) private var theme
+    @Environment(\.chartPalette) private var palette
+    @ReduceMotion private var reduceMotion
+
+    /// Between two segments.
+    private static let gap: CGFloat = 2
+
+    public init(
+        _ data: [ChartDatum],
+        showsLegend: Bool = true,
+        format: ChartValueFormat = .number,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        self.data = data
+        self.showsLegend = showsLegend
+        self.format = format
+        self.title = title
+        self._selected = ChartSelectionState(selection)
+    }
+
+    private var values: [Double] { data.map { $0.value.isFinite ? max($0.value, 0) : 0 } }
+    private var total: Double { values.reduce(0, +) }
+    private var current: Int? { ChartSelectionRules.valid(selected, count: data.count) }
+
+    private func share(_ index: Int) -> String {
+        ChartValueFormat.percent(total > 0 ? values[index] / total : 0)
+    }
+
+    private func reading(_ index: Int) -> String {
+        "\(ChartCallout.line(data[index].label, format(values[index]))) · \(share(index))"
+    }
+
+    public var body: some View {
+        let ink = ChartInk(theme: theme, palette: palette)
+        let colors = data.indices.map { ink.series($0, explicit: data[$0].color) }
+        let height = ChartMetrics.trackHeight
+        VStack(alignment: .leading, spacing: theme.spacing.sm) {
+            GeometryReader { proxy in
+                let segments = StripLayout.segments(values, width: proxy.size.width, gap: Self.gap)
+                let anchor: CGFloat = current.flatMap { segments[$0] }.map { ($0.lowerBound + $0.upperBound) / 2 / max(proxy.size.width, 1) } ?? 0.5
+                VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                    ChartCallout(text: current.map(reading), anchor: anchor)
+                    ChartEntrance { progress in
+                        AnimatedValues([values]) { live in
+                            Canvas { context, size in
+                                context.fill(
+                                    Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2),
+                                    with: .color(ink.track)
+                                )
+                                // The strip is revealed from its leading edge, so each segment arrives whole.
+                                var revealed = context
+                                revealed.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * progress, height: size.height)))
+                                let drawn = StripLayout.segments(live.first ?? [], width: size.width, gap: Self.gap)
+                                for (index, range) in drawn.enumerated() {
+                                    guard let range, range.upperBound > range.lowerBound else { continue }
+                                    let rect = CGRect(x: range.lowerBound, y: 0, width: range.upperBound - range.lowerBound, height: size.height)
+                                    revealed.fill(
+                                        Path(roundedRect: rect, cornerRadius: min(size.height / 2, rect.width / 2)),
+                                        with: .color(colors[index % colors.count].opacity(ChartSelectionRules.emphasis(index, selected: current)))
+                                    )
+                                }
+                            }
+                        }
+                        .chartDataAnimation([values], reduceMotion: reduceMotion)
+                    }
+                    .frame(height: height)
+                    // The strip is thin; the finger gets the callout's line as well.
+                    .padding(.vertical, theme.spacing.sm)
+                    .chartPointer { point, pointer in
+                        let hit = StripLayout.index(at: point.x, segments: segments, clamped: pointer == .scrub)
+                        selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                    }
+                    .padding(.vertical, -theme.spacing.sm)
+                }
+            }
+            .frame(height: stripBlock)
+            if showsLegend {
+                ChartLegend(
+                    items: data.indices.map {
+                        .init(id: $0, name: data[$0].label, color: colors[$0], value: "\(format(values[$0])) · \(share($0))")
+                    },
+                    selected: current
+                )
+            }
+        }
+        .sensoryFeedback(.selection, trigger: current)
+        .chartAccessibility(
+            ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
+            reading: current.map(reading),
+            count: data.count,
+            selection: { current },
+            select: { selected = $0 }
+        )
+    }
+
+    @ScaledMetric(relativeTo: .caption) private var calloutLine: CGFloat = 16
+
+    /// The callout's line, the space under it and the strip.
+    private var stripBlock: CGFloat { calloutLine + theme.spacing.xs + ChartMetrics.trackHeight }
+}
+
+/// Rows of low-to-high ranges on one shared scale, each printing its two ends: a week of temperatures, the
+/// spread of a price. With one row it is a dumbbell: two readings and the distance between them.
+///
+/// Each range draws from its low end to its high one. A tap names one row; the scale's ends are printed under
+/// the tracks.
+public struct MisotoRangeChart: View {
+    private let ranges: [ChartRange]
+    private let color: Color?
+    private let format: ChartValueFormat
+    private let title: String?
+
+    @ChartSelectionState private var selected: Int?
+    @Environment(\.misotoTheme) private var theme
+    @Environment(\.chartPalette) private var palette
+    @ReduceMotion private var reduceMotion
+
+    /// - Parameters:
+    ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
+    public init(
+        _ ranges: [ChartRange],
+        color: Color? = nil,
+        format: ChartValueFormat = .number,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        self.ranges = ranges
+        self.color = color
+        self.format = format
+        self.title = title
+        self._selected = ChartSelectionState(selection)
+    }
+
+    private var current: Int? { ChartSelectionRules.valid(selected, count: ranges.count) }
+
+    private var scale: ChartScale {
+        .nice(ranges.flatMap { [$0.low, $0.high] + ($0.marker.map { [$0] } ?? []) }, includesZero: false)
+    }
+
+    private func figure(_ range: ChartRange) -> String {
+        "\(format(range.low)) – \(format(range.high))"
+    }
+
+    public var body: some View {
+        let ink = ChartInk(theme: theme, palette: palette)
+        let tint = ink.series(0, explicit: color)
+        let scale = scale
+        let live = [ranges.map(\.low), ranges.map(\.high), ranges.map { $0.marker ?? $0.low }]
+        let dot = ChartMetrics.trackHeight
+        ChartEntrance { progress in
+            AnimatedValues(live) { values in
+                VStack(alignment: .leading, spacing: theme.spacing.sm) {
+                    ForEach(ranges.indices, id: \.self) { index in
+                        HStack(spacing: theme.spacing.sm) {
+                            ColumnText(ranges[index].label, among: ranges.map(\.label), alignment: .leading)
+                                .font(theme.typography.caption.font)
+                                .foregroundStyle(theme.colors.secondaryInk)
+                            Canvas { context, size in
+                                let local = CGFloat(ChartStagger.local(Double(progress), index: index, count: ranges.count))
+                                // The ends are round: the track stops a radius short of each edge to hold them.
+                                let width = size.width - dot
+                                let y = size.height / 2
+                                var track = Path()
+                                track.move(to: CGPoint(x: dot / 2, y: y))
+                                track.addLine(to: CGPoint(x: dot / 2 + width, y: y))
+                                context.stroke(track, with: .color(ink.grid), style: StrokeStyle(lineWidth: ink.hairline * 2, lineCap: .round))
+                                guard local > 0, values.count == 3, values[0].indices.contains(index) else { return }
+                                let span = RangeLayout.span(low: values[0][index], high: values[1][index], scale: scale, width: width, minimum: 0)
+                                let from = dot / 2 + span.lowerBound
+                                let to = from + (span.upperBound - span.lowerBound) * local
+                                var bar = Path()
+                                bar.move(to: CGPoint(x: from, y: y))
+                                bar.addLine(to: CGPoint(x: to, y: y))
+                                context.stroke(bar, with: .color(tint), style: StrokeStyle(lineWidth: dot, lineCap: .round))
+                                if ranges[index].marker != nil {
+                                    let x = dot / 2 + RangeLayout.x(values[2][index], scale: scale, width: width)
+                                    var layer = context
+                                    layer.opacity = Double(local)
+                                    let mark = CartesianMarks.dot(CGPoint(x: x, y: y), radius: dot / 2 + 1)
+                                    layer.fill(mark, with: .color(ink.theme.colors.paper))
+                                    layer.stroke(mark, with: .color(ink.value), lineWidth: ChartMetrics.lineWidth)
+                                }
+                            }
+                            .frame(height: dot + 6)
+                            .frame(maxWidth: .infinity)
+                            ColumnText(figure(ranges[index]), among: ranges.map(figure), alignment: .trailing)
+                                .font(ink.valueFont)
+                                .foregroundStyle(theme.colors.ink)
+                        }
+                        .opacity(ChartSelectionRules.emphasis(index, selected: current))
+                        .contentShape(Rectangle())
+                        .onTapGesture { selected = ChartSelectionRules.afterTap(index, current: current) }
+                    }
+                    // The scale's ends under the tracks' ends.
+                    HStack(spacing: theme.spacing.sm) {
+                        ColumnText("", among: ranges.map(\.label), alignment: .leading)
+                            .font(theme.typography.caption.font)
+                        HStack {
+                            Text(verbatim: format(scale.lower))
+                            Spacer()
+                            Text(verbatim: format(scale.upper))
+                        }
+                        .font(ink.labelFont)
+                        .foregroundStyle(theme.colors.secondaryInk)
+                        ColumnText("", among: ranges.map(figure), alignment: .trailing)
+                            .font(ink.valueFont)
+                    }
+                }
+            }
+            .chartDataAnimation(live, reduceMotion: reduceMotion)
+        }
+        .sensoryFeedback(.selection, trigger: current)
+        .chartAccessibility(
+            ChartDescription(
+                title: title,
+                categories: ranges.map(\.label),
+                series: [
+                    .init(name: MisotoChartStrings.value, values: ranges.map(\.high)),
+                    .init(name: MisotoChartStrings.value, values: ranges.map(\.low)),
+                ],
+                format: format
+            ),
+            reading: current.map { ChartCallout.line(ranges[$0].label, figure(ranges[$0])) },
+            count: ranges.count,
+            selection: { current },
+            select: { selected = $0 }
+        )
+    }
+}
+
+/// One line of a column of texts: as wide as the widest of them, so rows of separate stacks line up.
+private struct ColumnText: View {
+    let text: String
+    let all: [String]
+    let alignment: Alignment
+
+    init(_ text: String, among all: [String], alignment: Alignment) {
+        self.text = text
+        self.all = all
+        self.alignment = alignment
+    }
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            ForEach(all.indices, id: \.self) { Text(verbatim: all[$0]).lineLimit(1).hidden() }
+            Text(verbatim: text).lineLimit(1)
+        }
+        .fixedSize()
+    }
+}

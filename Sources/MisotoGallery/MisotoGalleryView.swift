@@ -1,4 +1,5 @@
 import MisotoBehavior
+import MisotoCharts
 import MisotoComponents
 import MisotoLayout
 import MisotoMotion
@@ -14,6 +15,9 @@ public struct MisotoGalleryView: View {
     @State private var forceReduceMotion = false
     @State private var forceReduceTransparency = false
     @State private var toggleOn = true
+    @State private var chartsRevealed = true
+    @State private var chartsAlternate = false
+    @State private var chartInLayout = true
 
     public init() {}
 
@@ -30,6 +34,13 @@ public struct MisotoGalleryView: View {
                         brandName: activeBrand.name,
                         toggleOn: $toggleOn
                     )
+                    chartControlsCard
+                    if chartInLayout {
+                        MisotoChartCard(.barGrouped, alternate: chartsAlternate)
+                            .transition(.chartMarks)
+                    }
+                    MisotoChartShowcase(alternate: chartsAlternate)
+                        .chartRevealed(chartsRevealed)
                 }
                 .padding(16)
                 .readableWidth()
@@ -42,6 +53,33 @@ public struct MisotoGalleryView: View {
         .dynamicTypeSize(useLargestText ? .accessibility3 : .medium)
         .environment(\.forcesReduceMotion, forceReduceMotion)
         .environment(\.forcesReduceTransparency, forceReduceTransparency)
+    }
+
+    /// The switches that exercise the charts' motion: collapse in place, move to other data, leave the layout.
+    private var chartControlsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Charts")
+                .font(activeBrand.theme.typography.title.font)
+                .foregroundStyle(activeBrand.theme.colors.ink)
+            Toggle("Reveal Marks", isOn: $chartsRevealed).toggleStyle(.misoto)
+            Toggle("Alternate Data", isOn: $chartsAlternate).toggleStyle(.misoto)
+            Toggle("First Chart In Layout", isOn: Binding(
+                get: { chartInLayout },
+                set: { shown in
+                    withAnimation(Motion.unless(forceReduceMotion, Motion.draw)) { chartInLayout = shown }
+                }
+            ))
+            .toggleStyle(.misoto)
+        }
+        .padding(16)
+        .background(
+            activeBrand.theme.colors.surface,
+            in: RoundedRectangle(cornerRadius: activeBrand.theme.radii.card, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: activeBrand.theme.radii.card, style: .continuous)
+                .strokeBorder(activeBrand.theme.colors.hairline, lineWidth: activeBrand.theme.elevation.strokeWidth)
+        )
     }
 
     private var controlsCard: some View {

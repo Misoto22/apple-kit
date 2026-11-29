@@ -11,6 +11,7 @@
 // - MisotoLayout:     Shared layout primitives (FlowLayout, EqualWidthRow, readableWidth, 44 pt hit target).
 // - MisotoBehavior:   Liquid Glass & paper surface material, sheets, privacy cover, appearance window, scene readers, tab fade.
 // - MisotoComponents: Shared SwiftUI components with closed named variants and 6-language localized strings.
+// - MisotoCharts:     The chart family: bar, line/area, sparkline, donut, gauge, radar, heat grid, strip, range, combo.
 // - MisotoTesting:    Test doubles and multi-brand Theme fixtures.
 // - MisotoGallery:    Internal multi-brand component gallery for snapshot matrix verification (not shipped as a product).
 //
@@ -29,6 +30,7 @@ let package = Package(
         .library(name: "MisotoLayout", targets: ["MisotoLayout"]),
         .library(name: "MisotoBehavior", targets: ["MisotoBehavior"]),
         .library(name: "MisotoComponents", targets: ["MisotoComponents"]),
+        .library(name: "MisotoCharts", targets: ["MisotoCharts"]),
         .library(name: "MisotoTesting", targets: ["MisotoTesting"]),
     ],
     targets: [
@@ -46,16 +48,26 @@ let package = Package(
             dependencies: ["MisotoTheme", "MisotoMotion", "MisotoLayout", "MisotoBehavior"],
             resources: [.process("Resources")]
         ),
+        .target(
+            name: "MisotoCharts",
+            dependencies: ["MisotoTheme", "MisotoMotion", "MisotoLayout"],
+            resources: [.process("Resources")]
+        ),
         .target(name: "MisotoTesting", dependencies: ["MisotoFoundation", "MisotoTheme"]),
         .target(
             name: "MisotoGallery",
-            dependencies: ["MisotoTheme", "MisotoMotion", "MisotoLayout", "MisotoBehavior", "MisotoComponents", "MisotoTesting"]
+            dependencies: ["MisotoTheme", "MisotoMotion", "MisotoLayout", "MisotoBehavior", "MisotoComponents", "MisotoCharts", "MisotoTesting"]
         ),
         .testTarget(name: "MisotoFoundationTests", dependencies: ["MisotoFoundation", "MisotoTesting"]),
         .testTarget(name: "MisotoThemeTests", dependencies: ["MisotoTheme", "MisotoTesting"]),
         .testTarget(name: "MisotoMotionTests", dependencies: ["MisotoMotion"]),
         .testTarget(name: "MisotoLayoutTests", dependencies: ["MisotoLayout"]),
         .testTarget(name: "MisotoBehaviorTests", dependencies: ["MisotoBehavior", "MisotoTheme", "MisotoMotion"]),
+        .testTarget(
+            name: "MisotoChartsTests",
+            dependencies: ["MisotoCharts", "MisotoGallery", "MisotoTesting"],
+            exclude: ["__Snapshots__"]
+        ),
         .testTarget(
             name: "MisotoComponentsTests",
             dependencies: ["MisotoComponents", "MisotoGallery", "MisotoTesting"],

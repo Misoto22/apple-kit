@@ -1,0 +1,369 @@
+import MisotoCharts
+import MisotoMotion
+import MisotoTheme
+import SwiftUI
+
+/// Every chart of `MisotoCharts` with fixed sample data, one per case, so each can be looked at on its own and
+/// snapshotted on its own.
+public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
+    case barValues
+    case barGrouped
+    case barStacked
+    case barPercent
+    case barHorizontal
+    case line
+    case lineStyles
+    case area
+    case areaStacked
+    case sparkline
+    case donut
+    case pie
+    case gauge
+    case radar
+    case heatCalendar
+    case heatMatrix
+    case proportionStrip
+    case range
+    case combo
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .barValues: "Bar · printed values"
+        case .barGrouped: "Bar · grouped, gradient"
+        case .barStacked: "Bar · stacked"
+        case .barPercent: "Bar · percent, hatched"
+        case .barHorizontal: "Bar · horizontal"
+        case .line: "Line · multi-series"
+        case .lineStyles: "Line · stepped, dashed, glowing"
+        case .area: "Area · gradient"
+        case .areaStacked: "Area · stacked"
+        case .sparkline: "Sparkline"
+        case .donut: "Donut · centre figure"
+        case .pie: "Pie"
+        case .gauge: "Gauge · ring and semicircle"
+        case .radar: "Radar"
+        case .heatCalendar: "Heat grid · calendar"
+        case .heatMatrix: "Heat grid · matrix"
+        case .proportionStrip: "Proportion strip"
+        case .range: "Range"
+        case .combo: "Combo · bar and line"
+        }
+    }
+}
+
+/// One sample chart in a titled card. `alternate` swaps in a second set of data, to watch the marks move.
+public struct MisotoChartCard: View {
+    public let sample: MisotoChartSample
+    public var alternate: Bool
+
+    @Environment(\.misotoTheme) private var theme
+
+    public init(_ sample: MisotoChartSample, alternate: Bool = false) {
+        self.sample = sample
+        self.alternate = alternate
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: theme.spacing.sm) {
+            Text(sample.title)
+                .font(theme.typography.headline.font)
+                .foregroundStyle(theme.colors.ink)
+            chart
+        }
+        .padding(theme.spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.colors.surface, in: RoundedRectangle(cornerRadius: theme.radii.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: theme.radii.card, style: .continuous)
+                .strokeBorder(theme.colors.hairline, lineWidth: theme.elevation.strokeWidth)
+        )
+    }
+
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    private static let quarters = ["Q1", "Q2", "Q3", "Q4"]
+
+    /// The sample's values, or the same values the other way round.
+    private func data(_ values: [Double]) -> [Double] {
+        alternate ? values.reversed() : values
+    }
+
+    @ViewBuilder private var chart: some View {
+        switch sample {
+        case .barValues:
+            MisotoBarChart(
+                categories: Self.week,
+                series: [ChartSeries("Steps", values: data([6.2, 8.1, 7.4, 9.8, 5.3, 11.6, 10.2]))],
+                showsValues: true,
+                format: Self.thousands,
+                title: "Steps this week"
+            )
+        case .barGrouped:
+            MisotoBarChart(
+                categories: Array(Self.months.prefix(6)),
+                series: [
+                    ChartSeries("Income", values: data([42, 44, 41, 48, 52, 50])),
+                    ChartSeries("Spending", values: data([31, 38, 29, 35, 44, 33])),
+                ],
+                fill: .gradient,
+                title: "Income and spending"
+            )
+        case .barStacked:
+            MisotoBarChart(
+                categories: Self.week,
+                series: [
+                    ChartSeries("Walk", values: data([32, 41, 28, 45, 30, 62, 55])),
+                    ChartSeries("Run", values: data([0, 24, 0, 31, 0, 40, 12])),
+                    ChartSeries("Ride", values: data([18, 0, 22, 0, 15, 35, 48])),
+                ],
+                arrangement: .stacked,
+                showsValues: true,
+                title: "Active minutes"
+            )
+        case .barPercent:
+            MisotoBarChart(
+                categories: Self.quarters,
+                series: [
+                    ChartSeries("Rent", values: data([54, 54, 56, 56])),
+                    ChartSeries("Food", values: data([22, 26, 21, 28])),
+                    ChartSeries("Other", values: data([18, 12, 25, 16])),
+                ],
+                arrangement: .percent,
+                fill: .hatched,
+                height: 140,
+                title: "Share of spending"
+            )
+        case .barHorizontal:
+            MisotoBarChart(
+                [
+                    ChartDatum("Tokyo", data([48, 31, 22, 14, 9])[0]),
+                    ChartDatum("Melbourne", data([48, 31, 22, 14, 9])[1]),
+                    ChartDatum("Shanghai", data([48, 31, 22, 14, 9])[2]),
+                    ChartDatum("Kyoto", data([48, 31, 22, 14, 9])[3]),
+                    ChartDatum("Hobart", data([48, 31, 22, 14, 9])[4]),
+                ],
+                orientation: .horizontal,
+                format: .unit("days"),
+                title: "Days by city"
+            )
+        case .line:
+            MisotoLineChart(
+                categories: Self.months,
+                series: [
+                    ChartSeries("2026", values: data([62, 64, 61, 66, 71, 69, 74, 78, 76, 81, 79, 84])),
+                    ChartSeries("2025", values: data([58, 57, 60, 59, 63, 66, 65, 68, 71, 70, 73, 72])),
+                ],
+                includesZero: false,
+                title: "Resting heart rate"
+            )
+        case .lineStyles:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                MisotoLineChart(
+                    categories: Self.week,
+                    series: [ChartSeries("Plan", values: data([2, 2, 3, 3, 3, 5, 5]))],
+                    interpolation: .stepped,
+                    showsPoints: true,
+                    height: 110,
+                    title: "Stepped"
+                )
+                MisotoLineChart(
+                    categories: Self.week,
+                    series: [ChartSeries("Forecast", values: data([12, 14, 13, 17, 16, 19, 22]))],
+                    interpolation: .linear,
+                    stroke: .dashed,
+                    height: 110,
+                    title: "Dashed"
+                )
+                MisotoLineChart(
+                    categories: Self.week,
+                    series: [ChartSeries("Pace", values: data([5.4, 5.1, 5.6, 4.9, 5.2, 4.7, 4.8]))],
+                    stroke: .glowing,
+                    includesZero: false,
+                    height: 110,
+                    title: "Glowing"
+                )
+            }
+        case .area:
+            MisotoLineChart(
+                categories: Self.months,
+                series: [ChartSeries("Balance", values: data([12, 14, 13, 18, 21, 19, 24, 28, 26, 31, 29, 36]))],
+                area: .gradient,
+                format: Self.thousands,
+                title: "Balance"
+            )
+        case .areaStacked:
+            MisotoLineChart(
+                categories: Self.months,
+                series: [
+                    ChartSeries("Savings", values: data([8, 9, 9, 10, 12, 12, 13, 15, 15, 16, 18, 19])),
+                    ChartSeries("Shares", values: data([4, 5, 4, 6, 7, 6, 8, 9, 8, 10, 9, 12])),
+                    ChartSeries("Cash", values: data([3, 2, 4, 3, 2, 4, 3, 5, 4, 3, 5, 4])),
+                ],
+                area: .solid,
+                stacked: true,
+                format: Self.thousands,
+                title: "Net worth"
+            )
+        case .sparkline:
+            VStack(spacing: theme.spacing.sm) {
+                sparkRow("Steps", [6.2, 8.1, 7.4, 9.8, 5.3, 11.6, 10.2, 9.4, 12.1], format: Self.thousands, area: .gradient)
+                sparkRow("Sleep", [7.1, 6.4, 6.9, 7.8, 6.2, 8.3, 7.6, 7.0, 6.6], format: .unit("h"), area: nil)
+                sparkRow("Weight", [71.2, 71.0, 70.8, 70.9, 70.4, 70.1, 70.3, 69.8, 69.6], format: .unit("kg"), area: .hatched)
+            }
+        case .donut:
+            MisotoDonutChart(
+                [
+                    ChartDatum("Rent", data([1850, 620, 410, 280, 190])[0]),
+                    ChartDatum("Food", data([1850, 620, 410, 280, 190])[1]),
+                    ChartDatum("Transport", data([1850, 620, 410, 280, 190])[2]),
+                    ChartDatum("Health", data([1850, 620, 410, 280, 190])[3]),
+                    ChartDatum("Other", data([1850, 620, 410, 280, 190])[4]),
+                ],
+                centerLabel: "This month",
+                title: "Spending by category"
+            )
+        case .pie:
+            MisotoDonutChart(
+                [
+                    ChartDatum("Walk", data([52, 28, 20])[0]),
+                    ChartDatum("Run", data([52, 28, 20])[1]),
+                    ChartDatum("Ride", data([52, 28, 20])[2]),
+                ],
+                ringRatio: 0,
+                format: .unit("km"),
+                diameter: 150,
+                title: "Distance by activity"
+            )
+        case .gauge:
+            HStack(alignment: .bottom, spacing: theme.spacing.md) {
+                MisotoGauge(value: alternate ? 0.31 : 0.72, label: "Goal", diameter: 120, title: "Daily goal")
+                MisotoGauge(
+                    value: alternate ? 88 : 61,
+                    in: 40...120,
+                    shape: .semicircle,
+                    label: "bpm",
+                    format: .number,
+                    diameter: 140,
+                    title: "Heart rate"
+                )
+            }
+        case .radar:
+            MisotoRadarChart(
+                axes: ["Sleep", "Steps", "Focus", "Mood", "Diet", "Calm"],
+                series: [
+                    ChartSeries("This week", values: data([7, 9, 6, 8, 5, 7])),
+                    ChartSeries("Last week", values: data([6, 5, 8, 6, 7, 4])),
+                ],
+                maximum: 10,
+                title: "Weekly balance"
+            )
+        case .heatCalendar:
+            MisotoHeatGrid(
+                days: Self.heatDays(alternate: alternate),
+                startingOn: Self.sampleStart,
+                calendar: Self.sampleCalendar,
+                format: .unit("km"),
+                title: "Distance by day"
+            )
+        case .heatMatrix:
+            MisotoHeatGrid(
+                rows: ["Mon", "Wed", "Fri", "Sun"],
+                columns: ["6", "9", "12", "15", "18", "21"],
+                values: Self.heatMatrix(alternate: alternate),
+                title: "Activity by hour"
+            )
+        case .proportionStrip:
+            MisotoProportionStrip(
+                [
+                    ChartDatum("Deep", data([94, 212, 131, 38])[0]),
+                    ChartDatum("Core", data([94, 212, 131, 38])[1]),
+                    ChartDatum("REM", data([94, 212, 131, 38])[2]),
+                    ChartDatum("Awake", data([94, 212, 131, 38])[3]),
+                ],
+                format: .unit("min"),
+                title: "Sleep stages"
+            )
+        case .range:
+            MisotoRangeChart(
+                zip(Self.week, zip(data([11, 12, 9, 13, 14, 12, 10]), data([19, 22, 17, 24, 26, 21, 18]))).map { day, ends in
+                    ChartRange(day, low: ends.0, high: ends.1, marker: (ends.0 + ends.1) / 2 + 1)
+                },
+                format: ChartValueFormat { "\(Int($0.rounded()))°" },
+                title: "Temperature range"
+            )
+        case .combo:
+            MisotoComboChart(
+                categories: Array(Self.months.prefix(8)),
+                bars: [ChartSeries("Spending", values: data([31, 38, 29, 35, 44, 33, 40, 37]))],
+                lines: [ChartSeries("Budget", values: data([36, 36, 36, 38, 38, 38, 40, 40]))],
+                fill: .gradient,
+                interpolation: .stepped,
+                title: "Spending against budget"
+            )
+        }
+    }
+
+    private func sparkRow(_ name: String, _ values: [Double], format: ChartValueFormat, area: ChartFill?) -> some View {
+        HStack(spacing: theme.spacing.md) {
+            Text(name)
+                .font(theme.typography.callout.font)
+                .foregroundStyle(theme.colors.ink)
+                .frame(width: 64, alignment: .leading)
+            MisotoSparkline(data(values), area: area, format: format, title: name)
+        }
+    }
+
+    // MARK: - Fixed sample data
+
+    private static let thousands = ChartValueFormat { "\($0.formatted(.number.precision(.fractionLength(0...1))))k" }
+
+    private static var sampleCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        calendar.locale = Locale(identifier: "en_US")
+        calendar.firstWeekday = 2
+        return calendar
+    }
+
+    /// 1 September 2026, UTC.
+    private static let sampleStart = Date(timeIntervalSince1970: 1_788_220_800)
+
+    /// Thirteen weeks of days from a fixed sequence, so every render shades the same cells.
+    private static func heatDays(alternate: Bool) -> [Double?] {
+        (0..<91).map { index in
+            // A fixed scramble with no weekly period, so the grid is not striped.
+            let wave = (index * index * (alternate ? 5 : 3) + index * 7) % 17
+            return wave < 2 ? nil : wave < 6 ? 0 : Double(wave - 5) / 2
+        }
+    }
+
+    private static func heatMatrix(alternate: Bool) -> [[Double?]] {
+        (0..<4).map { row in
+            (0..<6).map { column in
+                let value = (row * 5 + column * (alternate ? 4 : 3) + row * column) % 9
+                return value == 0 ? nil : Double(value)
+            }
+        }
+    }
+}
+
+/// Every sample chart, one card under another: the chart half of the gallery.
+public struct MisotoChartShowcase: View {
+    public var alternate: Bool
+
+    @Environment(\.misotoTheme) private var theme
+
+    public init(alternate: Bool = false) {
+        self.alternate = alternate
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: theme.spacing.md) {
+            ForEach(MisotoChartSample.allCases) { sample in
+                MisotoChartCard(sample, alternate: alternate)
+            }
+        }
+    }
+}
