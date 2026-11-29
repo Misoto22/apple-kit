@@ -136,10 +136,10 @@ enum BarLayout {
     static let groupGap: CGFloat = 2
 
     /// The width of one bar when `groups` bars share a band `band` wide.
-    static func barWidth(band: CGFloat, groups: Int) -> CGFloat {
+    static func barWidth(band: CGFloat, groups: Int, maximum: CGFloat = maximumBarWidth) -> CGFloat {
         let groups = CGFloat(max(groups, 1))
         let room = band * bandFill - groupGap * (groups - 1)
-        return max(min(room / groups, maximumBarWidth), 1)
+        return max(min(room / groups, max(maximum, 1)), 1)
     }
 
     /// Each category's values as shares of its own total; a category summing to nothing stays empty.
@@ -164,7 +164,8 @@ enum BarLayout {
         values: [[Double]],
         arrangement: ChartBarArrangement,
         scale: ChartScale,
-        in rect: CGRect
+        in rect: CGRect,
+        maximumBarWidth: CGFloat = maximumBarWidth
     ) -> [BarMark] {
         let categories = values.map(\.count).max() ?? 0
         guard categories > 0, rect.width > 0 else { return [] }
@@ -173,7 +174,7 @@ enum BarLayout {
         var marks: [BarMark] = []
         switch arrangement {
         case .grouped:
-            let width = barWidth(band: band, groups: data.count)
+            let width = barWidth(band: band, groups: data.count, maximum: maximumBarWidth)
             let group = width * CGFloat(data.count) + groupGap * CGFloat(data.count - 1)
             let zero = scale.y(min(max(0, scale.lower), scale.upper), in: rect)
             for category in 0..<categories {
@@ -194,7 +195,7 @@ enum BarLayout {
                 }
             }
         case .stacked, .percent:
-            let width = barWidth(band: band, groups: 1)
+            let width = barWidth(band: band, groups: 1, maximum: maximumBarWidth)
             for category in 0..<categories {
                 var running = 0.0
                 let last = data.lastIndex { value($0, category) > 0 }

@@ -273,8 +273,8 @@ struct ChartLocalizationTests {
         let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: catalogURL)) as? [String: Any])
         let strings = try #require(json["strings"] as? [String: Any])
         #expect(Set(strings.keys) == [
-            "chart", "chart_average", "chart_category", "chart_extremes", "chart_median", "chart_next", "chart_no_data",
-            "chart_no_reading", "chart_previous", "chart_today", "chart_value",
+            "chart", "chart_average", "chart_category", "chart_extremes", "chart_highest", "chart_median", "chart_next",
+            "chart_no_data", "chart_no_reading", "chart_peak", "chart_previous", "chart_today", "chart_value",
         ])
         for (key, entryAny) in strings {
             let entry = try #require(entryAny as? [String: Any], "Missing entry for \(key)")

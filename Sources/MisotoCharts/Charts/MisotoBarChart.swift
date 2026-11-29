@@ -21,14 +21,19 @@ public struct MisotoBarChart: View {
     private let arrangement: ChartBarArrangement
     private let fill: ChartFill
     private let showsValues: Bool
-    private let highlighted: Int?
+    private let emphasis: ChartEmphasis
     private let format: ChartValueFormat
+    private let valueFormat: ChartValueFormat?
+    private let calloutLabels: [String]?
+    private let axisLabels: ChartAxisLabels
+    private let maximumBarWidth: CGFloat?
     private let height: CGFloat
     private let title: String?
 
     @ChartSelectionState private var selected: Int?
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
+    @Environment(\.locale) private var locale
     @ReduceMotion private var reduceMotion
 
     /// - Parameters:
@@ -36,7 +41,16 @@ public struct MisotoBarChart: View {
     ///   - series: One or more runs of values, each one value per category.
     ///   - showsValues: Prints each bar's value on its end (vertical); horizontal rows always print theirs.
     ///   - highlighted: One category drawn in full ink while the rest stand a step back: the latest period, the
-    ///     busiest day.
+    ///     busiest day. With one series it takes the palette's accent, when the palette has one.
+    ///   - emphasis: Several categories set apart, and others set a further step back; it is joined with
+    ///     `highlighted`. Horizontal rows take it too.
+    ///   - format: How a value reads on the axis, in the callout and to VoiceOver, with its unit.
+    ///   - valueFormat: How a value reads on its bar, where a unit repeated on every column is noise ("12", not
+    ///     "12 flights"); nil prints `format`.
+    ///   - calloutLabels: Each category's name in the callout and to VoiceOver, when the name under the column is
+    ///     an abbreviation ("Aug" under the column, "August" above the plot); nil says `categories`.
+    ///   - axisLabels: `.packed` prints every category label that physically fits.
+    ///   - maximumBarWidth: The widest one column is drawn; nil keeps the kit's 32 pt.
     ///   - height: The plot's height for vertical bars; horizontal rows take the height their rows need.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     ///   - selection: The selected category, when the caller wants to read or drive it.
@@ -48,7 +62,12 @@ public struct MisotoBarChart: View {
         fill: ChartFill = .solid,
         showsValues: Bool = false,
         highlighted: Int? = nil,
+        emphasis: ChartEmphasis? = nil,
         format: ChartValueFormat = .number,
+        valueFormat: ChartValueFormat? = nil,
+        calloutLabels: [String]? = nil,
+        axisLabels: ChartAxisLabels = .spaced,
+        maximumBarWidth: CGFloat? = nil,
         height: CGFloat = 180,
         title: String? = nil,
         selection: Binding<Int?>? = nil
@@ -59,8 +78,15 @@ public struct MisotoBarChart: View {
         self.arrangement = arrangement
         self.fill = fill
         self.showsValues = showsValues
-        self.highlighted = highlighted
+        self.emphasis = ChartEmphasis(
+            highlighted: (emphasis?.highlighted ?? []).union(highlighted.map { [$0] } ?? []),
+            receded: emphasis?.receded ?? []
+        )
         self.format = format
+        self.valueFormat = valueFormat
+        self.calloutLabels = calloutLabels
+        self.axisLabels = axisLabels
+        self.maximumBarWidth = maximumBarWidth
         self.height = height
         self.title = title
         self._selected = ChartSelectionState(selection)
@@ -73,7 +99,12 @@ public struct MisotoBarChart: View {
         fill: ChartFill = .solid,
         showsValues: Bool = false,
         highlighted: Int? = nil,
+        emphasis: ChartEmphasis? = nil,
         format: ChartValueFormat = .number,
+        valueFormat: ChartValueFormat? = nil,
+        calloutLabels: [String]? = nil,
+        axisLabels: ChartAxisLabels = .spaced,
+        maximumBarWidth: CGFloat? = nil,
         height: CGFloat = 180,
         title: String? = nil,
         selection: Binding<Int?>? = nil
@@ -85,7 +116,12 @@ public struct MisotoBarChart: View {
             fill: fill,
             showsValues: showsValues,
             highlighted: highlighted,
+            emphasis: emphasis,
             format: format,
+            valueFormat: valueFormat,
+            calloutLabels: calloutLabels,
+            axisLabels: axisLabels,
+            maximumBarWidth: maximumBarWidth,
             height: height,
             title: title,
             selection: selection
@@ -104,15 +140,22 @@ public struct MisotoBarChart: View {
 
     private var current: Int? { ChartSelectionRules.valid(selected, count: categories.count) }
 
+    /// The categories as the callout and VoiceOver name them.
+    private var names: [String] {
+        guard let calloutLabels else { return categories }
+        return categories.indices.map { calloutLabels.indices.contains($0) ? calloutLabels[$0] : categories[$0] }
+    }
+
     private func reading(_ index: Int) -> String {
         let shown = arrangement == .percent
             ? zip(series, BarLayout.shares(values)).map { ChartSeries($0.name, values: $1) }
             : series
         return calloutLine(
-            category: categories[index],
+            category: names[index],
             series: shown,
             index: index,
-            format: arrangement == .percent ? .percent : format
+            format: arrangement == .percent ? .percent : format,
+            locale: locale
         )
     }
 
@@ -141,7 +184,8 @@ public struct MisotoBarChart: View {
                                 colors: colors,
                                 arrangement: arrangement,
                                 fill: fill,
-                                format: format,
+                                format: valueFormat ?? format,
+                                emphasis: emphasis,
                                 progress: progress,
                                 selected: current,
                                 select: { _selected.set(ChartSelectionRules.afterTap($0, current: current), by: .tap) }
@@ -155,12 +199,12 @@ public struct MisotoBarChart: View {
                 ChartLegend(items: series.indices.map { .init(id: $0, name: series[$0].name, color: colors[$0]) })
             }
         }
-        .sensoryFeedback(.selection, trigger: _selected.taps)
+        .chartSelectionHaptic(_selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
-                categories: categories,
-                series: series.map { .init(name: $0.name.isEmpty ? MisotoChartStrings.value : $0.name, values: $0.values) },
+                categories: names,
+                series: series.map { .init(name: $0.name, values: $0.values) },
                 format: format
             ),
             reading: current.map(reading),
@@ -179,6 +223,7 @@ public struct MisotoBarChart: View {
             slots: .bands,
             height: height,
             reservesValueRow: showsValues && arrangement != .percent,
+            axisLabels: axisLabels,
             callout: current.map(reading),
             selected: current,
             select: { _selected.set($0, by: $1) }
@@ -196,8 +241,14 @@ public struct MisotoBarChart: View {
                         radius: theme.radii.small / 2,
                         progress: progress,
                         selected: current,
-                        labels: showsValues ? .init(format: format, font: ink.valueFont, color: ink.value) : nil,
-                        highlighted: highlighted
+                        labels: showsValues
+                            ? .init(format: valueFormat ?? format, font: ink.valueFont, color: ink.value, accent: ink.accentText(ink.value))
+                            : nil,
+                        emphasis: emphasis,
+                        // One series' highlighted column is the chart's one emphasised mark; with several, each
+                        // colour already means its series.
+                        accent: series.count == 1 ? palette?.accent : nil,
+                        maximumBarWidth: maximumBarWidth
                     )
                 }
             }
@@ -215,6 +266,7 @@ private struct HorizontalBars: View {
     let arrangement: ChartBarArrangement
     let fill: ChartFill
     let format: ChartValueFormat
+    let emphasis: ChartEmphasis
     let progress: CGFloat
     let selected: Int?
     let select: (Int) -> Void
@@ -260,7 +312,7 @@ private struct HorizontalBars: View {
                         Spacer(minLength: theme.spacing.sm)
                         Text(verbatim: figure(index))
                             .font(ink.valueFont)
-                            .foregroundStyle(theme.colors.ink)
+                            .foregroundStyle(emphasis.highlighted.contains(index) ? ink.accentText(theme.colors.ink) : theme.colors.ink)
                             .lineLimit(1)
                     }
                     Canvas { context, size in
@@ -286,12 +338,14 @@ private struct HorizontalBars: View {
                             for (position, seriesIndex) in drawn.enumerated() where widths[position] > 0 {
                                 let gap: CGFloat = position == drawn.count - 1 ? 0 : 1
                                 let rect = CGRect(x: x, y: y, width: max(widths[position] - gap, 0), height: bar)
+                                let own = colors[seriesIndex % colors.count]
                                 clipped.fill(
                                     Path(rect),
-                                    color: colors[seriesIndex % colors.count],
+                                    color: series.count == 1 && emphasis.highlighted.contains(index) ? ink.accent(own) : own,
                                     style: fill,
                                     from: CGPoint(x: rect.maxX, y: rect.midY),
-                                    to: CGPoint(x: rect.minX, y: rect.midY)
+                                    to: CGPoint(x: rect.minX, y: rect.midY),
+                                    opacity: emphasis.tone(index)
                                 )
                                 x += widths[position]
                             }

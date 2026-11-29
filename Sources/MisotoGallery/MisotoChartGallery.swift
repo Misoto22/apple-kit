@@ -46,6 +46,17 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
     case edgeSinglePoint
     case edgeRanges
     case edgeLongNames
+    case accentRole
+    case lineGaps
+    case barEmphasis
+    case hourDialPeak
+    case heatOptions
+    case heatStrip
+    case dotStripLevels
+    case shareQuiet
+    case rangeBandKey
+    case deviationPacked
+    case quietOptions
 
     public var id: String { rawValue }
 
@@ -91,6 +102,17 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
         case .edgeSinglePoint: "Edge · one point"
         case .edgeRanges: "Edge · tiny and huge values"
         case .edgeLongNames: "Edge · long names"
+        case .accentRole: "Palette · accent on the emphasised mark"
+        case .lineGaps: "Line · gaps, hidden axis, provisional key"
+        case .barEmphasis: "Bar · emphasis sets, bare figures, packed axis"
+        case .hourDialPeak: "Hour dial · peak marked, fills the width"
+        case .heatOptions: "Heat calendar · centred, legend reading, opening year"
+        case .heatStrip: "Heat matrix · labels in cells, peak ringed"
+        case .dotStripLevels: "Dot strip · shade key, outlines, highlight by id"
+        case .shareQuiet: "Share · quiet columns"
+        case .rangeBandKey: "Range band · key, leading ticks, axis candidates"
+        case .deviationPacked: "Deviation · every month labelled"
+        case .quietOptions: "Sparkline in a row · radar without a legend"
         }
     }
 }
@@ -575,6 +597,281 @@ public struct MisotoChartCard: View {
                     title: "Long names beside lanes"
                 )
             }
+        case .accentRole:
+            // One palette with an accent: every chart's emphasised mark takes it, and nothing else does.
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                MisotoBarChart(
+                    categories: ["2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"],
+                    series: [ChartSeries("Flights", values: data([12, 2, 4, 9, 14, 22, 17, 11]))],
+                    showsValues: true,
+                    highlighted: alternate ? 2 : 5,
+                    height: 100,
+                    title: "Flights by year"
+                )
+                MisotoDotStrip(
+                    Self.flightTimes(alternate: alternate),
+                    highlighted: 4,
+                    format: ChartValueFormat { "\(Int($0) / 60) h \(Int($0) % 60) min" },
+                    title: "Flight times on this route"
+                )
+                MisotoShareChart(
+                    Self.shares(alternate: alternate),
+                    countTitle: "Plays",
+                    shareTitle: "Share of all listening",
+                    columns: .quiet,
+                    format: .unit("plays"),
+                    height: 110,
+                    title: "An artist by month"
+                )
+                MisotoSpanChart(
+                    rows: Array(Self.dayLanes(alternate: alternate).prefix(3)),
+                    axis: .day,
+                    mark: 14.5,
+                    markLabel: "Now",
+                    total: .unit("h"),
+                    title: "Time at home by day"
+                )
+                MisotoHeatGrid(
+                    days: Array(Self.heatDays(alternate: alternate).prefix(35)),
+                    startingOn: Self.sampleStart,
+                    calendar: Self.sampleCalendar,
+                    today: Self.sampleStart.addingTimeInterval(30 * 86_400),
+                    centersShortSpan: true,
+                    countsFromZero: true,
+                    format: .unit("km"),
+                    title: "Distance by day"
+                )
+            }
+            .chartPalette(Self.accented(theme))
+        case .lineGaps:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                // Hours nobody measured break the line; one reading alone between two gaps is a point.
+                MisotoLineChart(
+                    categories: (0..<24).map { $0 < 10 ? "0\($0)" : "\($0)" },
+                    series: [ChartSeries("Heart rate", readings: Self.gappedHeartRate(alternate: alternate))],
+                    interpolation: .soft,
+                    includesZero: false,
+                    showsExtremes: true,
+                    valueAxis: .hidden,
+                    axisCandidates: [0, 6, 12, 18, 23],
+                    format: .unit("bpm"),
+                    height: 110,
+                    title: "Heart rate by hour"
+                )
+                // A rolling year: the axis hidden, the extremes and the mean its scale, the running month keyed.
+                let plays = data([212, 188, 240, 265, 231, 298, 274, 310, 286, 342, 318, 141])
+                MisotoLineChart(
+                    categories: Self.months,
+                    series: [ChartSeries("Plays", values: plays)],
+                    interpolation: .soft,
+                    area: .gradient,
+                    showsExtremes: true,
+                    reference: .average(of: Array(plays.dropLast())),
+                    lastIsProvisional: true,
+                    provisionalLabel: "Dec so far",
+                    valueAxis: .hidden,
+                    axisCandidates: [0, 3, 6, 9],
+                    height: 120,
+                    title: "Plays by month"
+                )
+            }
+        case .barEmphasis:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                // The busiest day in full ink, the weekend a step further back; bare figures on the columns.
+                MisotoBarChart(
+                    categories: ["M", "T", "W", "T", "F", "S", "S"],
+                    series: [ChartSeries("Visits", values: data([12, 18, 9, 22, 15, 6, 4]))],
+                    showsValues: true,
+                    emphasis: ChartEmphasis(highlighted: [alternate ? 2 : 3], receded: [5, 6]),
+                    format: .unit("visits"),
+                    valueFormat: .number,
+                    calloutLabels: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+                    axisLabels: .packed,
+                    maximumBarWidth: 18,
+                    height: 100,
+                    title: "Visits by weekday"
+                )
+                MisotoBarChart(
+                    categories: (1...12).map(String.init),
+                    series: [ChartSeries("Flights", values: data([3, 1, 4, 2, 6, 5, 9, 14, 7, 4, 2, 5]))],
+                    showsValues: true,
+                    highlighted: alternate ? 4 : 7,
+                    format: .unit("flights"),
+                    valueFormat: .number,
+                    calloutLabels: Self.monthNames,
+                    axisLabels: .packed,
+                    maximumBarWidth: 14,
+                    height: 100,
+                    title: "Flights by month"
+                )
+                MisotoBarChart(
+                    [
+                        ChartDatum("Tokyo", data([48, 31, 22, 14, 9])[0]),
+                        ChartDatum("Melbourne", data([48, 31, 22, 14, 9])[1]),
+                        ChartDatum("Shanghai", data([48, 31, 22, 14, 9])[2]),
+                        ChartDatum("Kyoto", data([48, 31, 22, 14, 9])[3]),
+                        ChartDatum("Hobart", data([48, 31, 22, 14, 9])[4]),
+                    ],
+                    orientation: .horizontal,
+                    emphasis: ChartEmphasis(highlighted: [alternate ? 4 : 0], receded: [alternate ? 0 : 3, alternate ? 1 : 4]),
+                    format: .unit("days"),
+                    title: "Days by city"
+                )
+            }
+        case .hourDialPeak:
+            MisotoHourDial(
+                Self.heartRate(alternate: alternate),
+                centerValue: alternate ? "66" : "62",
+                centerLabel: "bpm average",
+                night: ChartHourSpan(from: 23, to: 7),
+                nightLabel: "Asleep 23:00–07:00",
+                marksPeak: true,
+                showsLowest: false,
+                format: .unit("bpm"),
+                diameter: nil,
+                title: "Heart rate through the day"
+            )
+        case .heatOptions:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                // Five weeks: centred in the card with larger squares, the legend under it from an empty 0.
+                MisotoHeatGrid(
+                    days: Array(Self.heatDays(alternate: alternate).prefix(35)),
+                    startingOn: Self.sampleStart,
+                    calendar: Self.sampleCalendar,
+                    today: Self.sampleStart.addingTimeInterval(30 * 86_400),
+                    centersShortSpan: true,
+                    countsFromZero: true,
+                    format: .unit("plays"),
+                    title: "Plays this month"
+                )
+                // A rolling window across New Year: January prints its year, and the selected day reads in the
+                // legend's place with no line reserved above the grid.
+                MisotoHeatGrid(
+                    days: Self.yearOfDays(count: 300, alternate: alternate),
+                    startingOn: Self.day(-120),
+                    calendar: Self.sampleCalendar,
+                    today: Self.day(170),
+                    reading: .legend,
+                    countsFromZero: true,
+                    format: .unit("km"),
+                    title: "Distance by day",
+                    selection: .constant(150)
+                )
+                // Three years, opened on a named one.
+                MisotoHeatGrid(
+                    days: Self.yearOfDays(count: 1064, alternate: alternate),
+                    startingOn: Self.day(-731),
+                    calendar: Self.sampleCalendar,
+                    today: Self.day(332),
+                    opening: .year(2025),
+                    reading: .legend,
+                    format: .unit("plays"),
+                    title: "Plays by day"
+                )
+            }
+        case .heatStrip:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                // Twelve months as one row of cells, each carrying its initial; the callout says the month whole.
+                MisotoHeatGrid(
+                    rows: [""],
+                    columns: Self.monthNames,
+                    values: [data([3, 1, 4, 2, 6, 5, 9, 14, 7, 4, 0, 5]).map { Optional($0) }],
+                    cellLabels: [Self.monthNames.map { String($0.prefix(1)) }],
+                    marksPeak: true,
+                    format: .unit("flights"),
+                    title: "Flights by month, every year pooled"
+                )
+                MisotoHeatGrid(
+                    rows: ["Mon", "Wed", "Fri", "Sun"],
+                    columns: ["6", "9", "12", "15", "18", "21"],
+                    values: Self.heatMatrix(alternate: alternate),
+                    marksPeak: true,
+                    title: "Activity by hour"
+                )
+            }
+        case .dotStripLevels:
+            // Titles by release year, shaded by rating: the key names the ramp's ends, the palest dot keeps an
+            // edge, and the title the page is about is picked by its own id.
+            let shades = Self.ratingShades(theme)
+            MisotoDotStrip(
+                Self.ratedTitles(shades: shades, alternate: alternate),
+                ticks: [ChartTick(1990, "1990"), ChartTick(2000, "2000"), ChartTick(2010, "2010"), ChartTick(2020, "2020")],
+                highlightedID: "title-7",
+                legend: ChartShadeKey(low: "★", high: "★★★★★", colors: shades),
+                outlinesDots: true,
+                format: ChartValueFormat { String(Int($0.rounded())) },
+                title: "Titles by release year"
+            )
+        case .shareQuiet:
+            MisotoShareChart(
+                Self.shares(alternate: alternate),
+                countTitle: "Plays",
+                shareTitle: "Share of all listening",
+                columns: .quiet,
+                format: .unit("plays"),
+                title: "An artist by month"
+            )
+        case .rangeBandKey:
+            MisotoRangeBand(
+                Self.restingHeartRate(alternate: alternate),
+                bandName: "Lowest to highest",
+                averageName: "Daily average",
+                valueAxis: .leading,
+                axisCandidates: [0, 7, 13],
+                format: .unit("bpm"),
+                title: "Resting heart rate"
+            )
+        case .deviationPacked:
+            MisotoDeviationChart(
+                categories: (1...12).map(String.init),
+                values: data([6.1, 6.4, 7.0, 7.9, 8.6, 8.1, 7.4, 7.6, 8.3, 7.2, 6.3, 5.8]),
+                calloutLabels: Self.monthNames,
+                axisLabels: .packed,
+                format: Self.thousands,
+                title: "Steps by month against the year's mean"
+            )
+        case .quietOptions:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                // In a row that is itself a button: a shape with no rings, a floor of zero, and no touches.
+                VStack(spacing: theme.spacing.sm) {
+                    quietSparkRow("Radiohead", [12, 18, 9, 22, 30, 26, 41, 38, 44], figure: "421")
+                    quietSparkRow("Nils Frahm", [40, 36, 31, 33, 24, 20, 16, 11, 9], figure: "281")
+                    quietSparkRow("Bonobo", [4, 9, 5, 12, 7, 15, 11, 19, 14], figure: "117")
+                }
+                MisotoRadarChart(
+                    axes: ["Wood", "Fire", "Earth", "Metal", "Water"],
+                    series: [
+                        ChartSeries("Visible", values: data([2, 1, 3, 1, 1])),
+                        ChartSeries("Including hidden", values: data([3, 2, 4, 2, 3])),
+                    ],
+                    maximum: 4,
+                    showsLegend: false,
+                    diameter: 200,
+                    title: "Five elements"
+                )
+            }
+        }
+    }
+
+    private func quietSparkRow(_ name: String, _ values: [Double], figure: String) -> some View {
+        HStack(spacing: theme.spacing.md) {
+            Text(name)
+                .font(theme.typography.callout.font)
+                .foregroundStyle(theme.colors.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            MisotoSparkline(
+                data(values),
+                interpolation: .linear,
+                showsValue: false,
+                showsExtremes: false,
+                includesZero: true,
+                isInteractive: false,
+                title: name
+            )
+            .frame(width: 64)
+            Text(figure)
+                .font(theme.typography.callout.font.monospacedDigit())
+                .foregroundStyle(theme.colors.secondaryInk)
         }
     }
 
@@ -591,6 +888,45 @@ public struct MisotoChartCard: View {
     // MARK: - Fixed sample data
 
     private static let thousands = ChartValueFormat { "\($0.formatted(.number.precision(.fractionLength(0...1))))k" }
+
+    private static let monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ]
+
+    /// The theme's own palette with its error hue as the accent: the one emphasised mark of each chart.
+    private static func accented(_ theme: Theme) -> ChartPalette {
+        var palette = ChartPalette.themed(theme)
+        palette.accent = theme.colors.error
+        palette.accentText = theme.colors.error
+        return palette
+    }
+
+    private static func shares(alternate: Bool) -> [ChartShare] {
+        let plays: [Double] = [18, 42, 31, 12, 0, 26, 64, 58, 22, 9, 35, 47]
+        let all: [Double] = [410, 520, 380, 455, 0, 610, 720, 540, 495, 380, 430, 505]
+        return zip(months, zip(alternate ? plays.reversed() : plays, all)).map { ChartShare($0, count: $1.0, of: $1.1) }
+    }
+
+    /// A day's heart rate with the hours the watch was off: two runs, and one reading alone between two gaps.
+    private static func gappedHeartRate(alternate: Bool) -> [Double?] {
+        let day: [Double?] = [52, 50, 49, nil, nil, 50, 55, 63, 71, 74, 70, nil, 72, nil, 66, 69, 78, 96, 112, 84, 70, 64, 58, 54]
+        return alternate ? day.map { $0.map { $0 + 4 } } : day
+    }
+
+    /// Five steps of the theme's ink, one star first.
+    private static func ratingShades(_ theme: Theme) -> [Color] {
+        [0.1, 0.28, 0.46, 0.7, 1].map { theme.colors.ink.opacity($0) }
+    }
+
+    /// Twenty-four titles by release year, each shaded by its rating and keyed by its own id.
+    private static func ratedTitles(shades: [Color], alternate: Bool) -> [ChartDatum] {
+        let years: [Double] = [1988, 1994, 1995, 1999, 1999, 2001, 2003, 2004, 2004, 2006, 2007, 2007, 2010, 2011, 2013, 2014, 2014, 2016, 2017, 2019, 2019, 2021, 2022, 2024]
+        return years.indices.map { index in
+            let stars = (index * 7 + (alternate ? 3 : 1)) % 5
+            return ChartDatum("Title \(index + 1)", years[index], color: shades[stars], id: "title-\(index)")
+        }
+    }
 
     private static var sampleCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)

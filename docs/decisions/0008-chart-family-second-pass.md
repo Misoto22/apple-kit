@@ -70,6 +70,8 @@ The pure geometry (`DotStack`, `SpanRowsGeometry`, `ShareScale`, `ChartTicks.cei
 
 ## Not done, and why
 
+*Amended by Decision 0009: gaps in a line, emphasis on horizontal bars and labels inside matrix cells are now done.*
+
 - **Gaps in a line.** `MisotoLineChart` takes a value for every category. `kioku`'s `HourLineChart` with unmeasured hours maps to `MisotoHourDial` or `MisotoHourColumns`, which both draw an absence; a line with breaks is left until a second chart needs it.
 - **`highlighted` on horizontal bars**, and **`MonthStrip`'s initials inside its cells**: a one-row matrix `MisotoHeatGrid` names its columns above the cells instead.
 - **The share chart's audio graph** carries the counts; the share is in the spoken reading, not a second tone, because one descriptor has one value format.

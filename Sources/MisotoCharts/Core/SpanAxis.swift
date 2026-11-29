@@ -208,6 +208,28 @@ public enum ChartHeatScale: Sendable, Hashable {
     case linear
 }
 
+/// Which page a calendar heat grid of more than a year opens on.
+public enum ChartHeatPage: Sendable, Hashable {
+    /// The last year of the span: the default.
+    case latest
+    /// The year with the most in it. For counts that is the highest total; for a rate (whose values do not add
+    /// up) the year with the most measured days, a later year as fully measured winning a tie, so a year worn
+    /// every day does not lose to the last one for not being over yet.
+    case busiest
+    /// A calendar year by its number; the latest when the span has no such year.
+    case year(Int)
+}
+
+/// Where a calendar heat grid prints the selected day and its value.
+public enum ChartHeatReading: Sendable, Hashable {
+    /// On a line of its own over the grid, above the square it names. The line keeps its height with nothing
+    /// selected.
+    case above
+    /// In the legend's place under the grid, with no line reserved above: for a grid that sits straight under
+    /// a heading of its own, where an empty line between the two reads as a gap.
+    case legend
+}
+
 /// How a value becomes one of a heat grid's shade levels: 0 for nothing, 1 to 4 for something. The legend prints
 /// the two ends, so the shade still has a number. Pure, so it is tested without a view.
 struct HeatLevels: Equatable, Sendable {
@@ -320,6 +342,12 @@ struct DayHeatCalendar: Equatable, Sendable {
     func weekday(_ day: Int) -> Int {
         ((lead + day) % 7 + 7) % 7
     }
+
+    /// The year that begins on `day`, when `day` is a first of January inside the span (not its first day).
+    func yearBeginning(on day: Int) -> String? {
+        guard day > 0, let index = yearStarts.firstIndex(of: day), yearNames.indices.contains(index) else { return nil }
+        return yearNames[index]
+    }
 }
 
 /// The day heat grid's arithmetic: how a span of days is cut into pages a reader steps through and bands that fit
@@ -360,6 +388,85 @@ enum DayHeatLayout {
             }
         }
         return months
+    }
+
+    /// The page with the most in it, or the last when nothing is in any.
+    ///
+    /// - Parameters:
+    ///   - countsDays: For a rate, whose values do not add up: a page is weighed by its measured days, and a
+    ///     later page as fully measured as the one with the most opens instead.
+    ///   - today: Days after it have not happened and weigh nothing.
+    static func busiestPage(_ pages: [Range<Int>], values: [Double?], countsDays: Bool, today: Int?) -> Int {
+        var weights = [Double](repeating: 0, count: pages.count)
+        for (index, page) in pages.enumerated() {
+            for day in page where values.indices.contains(day) {
+                if let today, day > today { continue }
+                guard let value = values[day], value.isFinite else { continue }
+                weights[index] += countsDays ? 1 : max(value, 0)
+            }
+        }
+        var best = max(pages.count - 1, 0)
+        var most = 0.0
+        for (index, weight) in weights.enumerated() where weight > 0 && weight >= most {
+            most = weight
+            best = index
+        }
+        guard countsDays, most > 0 else { return best }
+        func coverage(_ index: Int) -> Double {
+            let end = today.map { min($0 + 1, pages[index].upperBound) } ?? pages[index].upperBound
+            let length = end - pages[index].lowerBound
+            return length > 0 ? weights[index] / Double(length) : 0
+        }
+        let bar = coverage(best)
+        return pages.indices.last { $0 >= best && weights[$0] > 0 && coverage($0) >= bar } ?? best
+    }
+
+    /// The page a grid opens on.
+    static func openingPage(
+        _ opening: ChartHeatPage,
+        pages: [Range<Int>],
+        calendar: DayHeatCalendar,
+        values: [Double?],
+        countsDays: Bool,
+        today: Int?
+    ) -> Int {
+        let latest = max(pages.count - 1, 0)
+        switch opening {
+        case .latest:
+            return latest
+        case .busiest:
+            return busiestPage(pages, values: values, countsDays: countsDays, today: today)
+        case .year(let year):
+            // A paged span has one page per calendar year, in the order of the calendar's years.
+            guard pages.count > 1, let index = calendar.yearNames.firstIndex(of: String(year)), pages.indices.contains(index) else { return latest }
+            return index
+        }
+    }
+
+    /// The column each month of `band` begins in, with what is printed over it: the month's name, or the year
+    /// on a January when `crossesYears`, since two Decembers apart a month alone does not say which.
+    static func monthHeaders(
+        _ band: Range<Int>,
+        calendar: DayHeatCalendar,
+        crossesYears: Bool
+    ) -> [(column: Int, name: String, isYear: Bool)] {
+        var headers: [(column: Int, name: String, isYear: Bool)] = []
+        for (index, start) in calendar.monthStarts.enumerated() {
+            let end = index + 1 < calendar.monthStarts.count ? calendar.monthStarts[index + 1] : calendar.count
+            guard start < band.upperBound, end > band.lowerBound else { continue }
+            let column = slot(max(start, band.lowerBound), in: band, calendar: calendar).week
+            if crossesYears, start >= band.lowerBound, let year = calendar.yearBeginning(on: start) {
+                headers.append((column, year, true))
+            } else {
+                headers.append((column, index < calendar.monthNames.count ? calendar.monthNames[index] : "", false))
+            }
+        }
+        return headers
+    }
+
+    /// Whether `page` holds a first of January after its own first day: two calendar years on one page.
+    static func crossesYears(_ page: Range<Int>, calendar: DayHeatCalendar) -> Bool {
+        calendar.yearStarts.contains { $0 > page.lowerBound && $0 < page.upperBound }
     }
 
     private static func pieces(_ starts: [Int], in range: Range<Int>) -> [Range<Int>] {
@@ -408,7 +515,8 @@ enum DayHeatLayout {
         calendar: DayHeatCalendar,
         width: CGFloat,
         labelWidth: CGFloat,
-        headerHeight: CGFloat
+        headerHeight: CGFloat,
+        centresShortSpan: Bool = false
     ) -> (bands: [Range<Int>], metrics: Metrics) {
         let limit = Metrics.maxWeeks(width: width, labelWidth: labelWidth)
         let bands = bands(page, calendar: calendar, maxWeeks: limit)
@@ -416,7 +524,8 @@ enum DayHeatLayout {
             width: width,
             weeks: bands.map { weekCount($0, calendar: calendar) },
             labelWidth: labelWidth,
-            headerHeight: headerHeight
+            headerHeight: headerHeight,
+            centresShortSpan: centresShortSpan
         )
         return (bands, metrics)
     }
@@ -429,6 +538,10 @@ enum DayHeatLayout {
         static let minimumCell: CGFloat = 8.5
         /// The largest: a short span does not blow up into tiles.
         static let maximumCell: CGFloat = 18
+        /// The largest for a centred span of `shortWeeks` columns or fewer: a month is five columns, and at
+        /// 18 pt it is a stamp in the middle of a card.
+        static let shortMaximumCell: CGFloat = 24
+        static let shortWeeks = 8
         static let bandSpacing: CGFloat = 10
         /// Between the weekday initials and the first column.
         static let labelGap: CGFloat = 4
@@ -440,6 +553,9 @@ enum DayHeatLayout {
         /// The line the month names take over each band.
         let headerHeight: CGFloat
         let cell: CGFloat
+        /// What is left of the width either side of the block when a short span is centred: it sits in the
+        /// middle of its card, not against one edge with the rest left blank. Zero otherwise.
+        let inset: CGFloat
 
         /// The most week columns a band may have at `width`.
         static func maxWeeks(width: CGFloat, labelWidth: CGFloat) -> Int {
@@ -447,13 +563,19 @@ enum DayHeatLayout {
             return max(Int((room + gap) / (minimumCell + gap)), 6)
         }
 
-        init(width: CGFloat, weeks: [Int], labelWidth: CGFloat, headerHeight: CGFloat) {
+        /// - Parameter centresShortSpan: Centres a block narrower than `width`, and lets the squares of one
+        ///   band of ``shortWeeks`` columns or fewer grow to ``shortMaximumCell``.
+        init(width: CGFloat, weeks: [Int], labelWidth: CGFloat, headerHeight: CGFloat, centresShortSpan: Bool = false) {
             self.weeks = weeks
             self.labelWidth = labelWidth
             self.headerHeight = headerHeight
             let widest = CGFloat(max(weeks.max() ?? 1, 1))
             let room = width - labelWidth - Self.labelGap
-            cell = min(max((room - (widest - 1) * Self.gap) / widest, 1), Self.maximumCell)
+            let isShort = centresShortSpan && weeks.count == 1 && Int(widest) <= Self.shortWeeks
+            let cell = min(max((room - (widest - 1) * Self.gap) / widest, 1), isShort ? Self.shortMaximumCell : Self.maximumCell)
+            self.cell = cell
+            let used = widest * (cell + Self.gap) - Self.gap
+            inset = centresShortSpan ? max(((room - used) / 2).rounded(.down), 0) : 0
         }
 
         private var pitch: CGFloat { cell + Self.gap }
@@ -472,7 +594,7 @@ enum DayHeatLayout {
         func gridFrame(band: Int) -> CGRect {
             let columns = CGFloat(weeks.indices.contains(band) ? weeks[band] : 0)
             return CGRect(
-                x: labelWidth + Self.labelGap,
+                x: inset + labelWidth + Self.labelGap,
                 y: bandY(band) + headerHeight,
                 width: max(columns * pitch - Self.gap, 0),
                 height: 7 * pitch - Self.gap
