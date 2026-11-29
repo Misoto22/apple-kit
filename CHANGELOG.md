@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/Misoto22/apple-kit/compare/v0.4.0...v0.4.1) (2026-11-29)
+
+
+### Features
+
+* **charts:** close the gaps the first adopter found, and restore hitTargetOutset's 44 pt layout ([#22](https://github.com/Misoto22/apple-kit/issues/22)) ([ed0e92a](https://github.com/Misoto22/apple-kit/commit/ed0e92acc0bdee65c2c6d8c3ea58bae2a77cc4a2))
+
 ## [0.4.0](https://github.com/Misoto22/apple-kit/compare/v0.3.2...v0.4.0) (2026-11-29)
 
 
