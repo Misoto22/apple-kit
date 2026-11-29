@@ -9,6 +9,7 @@ internal enum GeneratedMotionTokens {
     static let fast: TimeInterval = 0.15
     static let medium: TimeInterval = 0.2
     static let slowDuration: TimeInterval = 0.3
+    static let drawDuration: TimeInterval = 0.6
     static let breathDuration: TimeInterval = 0.8
     static let spinDuration: TimeInterval = 0.85
     static let spinEnsoDuration: TimeInterval = 1.1

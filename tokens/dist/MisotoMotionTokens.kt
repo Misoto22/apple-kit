@@ -8,6 +8,7 @@ object MisotoMotionTokens {
     const val quickDurationMs: Long = 150L
     const val standardDurationMs: Long = 200L
     const val slowDurationMs: Long = 300L
+    const val drawDurationMs: Long = 600L
     const val breathDurationMs: Long = 800L
     const val spinDurationMs: Long = 850L
     const val spinEnsoDurationMs: Long = 1100L

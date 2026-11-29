@@ -36,6 +36,7 @@ internal enum GeneratedMotionTokens {
     static let fast: TimeInterval = ${formatNum(toSeconds(motion.quickDuration))}
     static let medium: TimeInterval = ${formatNum(toSeconds(motion.standardDuration))}
     static let slowDuration: TimeInterval = ${formatNum(toSeconds(motion.slowDuration))}
+    static let drawDuration: TimeInterval = ${formatNum(toSeconds(motion.drawDuration))}
     static let breathDuration: TimeInterval = ${formatNum(toSeconds(motion.breathDuration))}
     static let spinDuration: TimeInterval = ${formatNum(toSeconds(motion.spinDuration))}
     static let spinEnsoDuration: TimeInterval = ${formatNum(toSeconds(motion.spinEnsoDuration))}
@@ -76,6 +77,7 @@ const cssMotion = `/* Generated from tokens/shared/misoto-motion.tokens.json by 
   --misoto-motion-duration-quick: ${toMs(motion.quickDuration)}ms;
   --misoto-motion-duration-standard: ${toMs(motion.standardDuration)}ms;
   --misoto-motion-duration-slow: ${toMs(motion.slowDuration)}ms;
+  --misoto-motion-duration-draw: ${toMs(motion.drawDuration)}ms;
   --misoto-motion-duration-breath: ${toMs(motion.breathDuration)}ms;
   --misoto-motion-duration-spin: ${toMs(motion.spinDuration)}ms;
   --misoto-motion-duration-spin-enso: ${toMs(motion.spinEnsoDuration)}ms;
@@ -98,6 +100,7 @@ object MisotoMotionTokens {
     const val quickDurationMs: Long = ${toMs(motion.quickDuration)}L
     const val standardDurationMs: Long = ${toMs(motion.standardDuration)}L
     const val slowDurationMs: Long = ${toMs(motion.slowDuration)}L
+    const val drawDurationMs: Long = ${toMs(motion.drawDuration)}L
     const val breathDurationMs: Long = ${toMs(motion.breathDuration)}L
     const val spinDurationMs: Long = ${toMs(motion.spinDuration)}L
     const val spinEnsoDurationMs: Long = ${toMs(motion.spinEnsoDuration)}L
