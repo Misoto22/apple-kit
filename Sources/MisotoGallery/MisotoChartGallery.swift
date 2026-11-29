@@ -29,6 +29,23 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
     case proportionStrip
     case range
     case combo
+    case barHighlighted
+    case lineTrend
+    case share
+    case hourColumns
+    case hourDial
+    case deviation
+    case rangeBand
+    case dumbbell
+    case dotStrip
+    case spanDay
+    case spanDates
+    case heatYear
+    case heatYears
+    case edgeEmpty
+    case edgeSinglePoint
+    case edgeRanges
+    case edgeLongNames
 
     public var id: String { rawValue }
 
@@ -57,6 +74,23 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
         case .proportionStrip: "Proportion strip"
         case .range: "Range"
         case .combo: "Combo · bar and line"
+        case .barHighlighted: "Bar · one column set apart"
+        case .lineTrend: "Line · mean, extremes, month so far"
+        case .share: "Share · count columns, share line"
+        case .hourColumns: "Hour columns"
+        case .hourDial: "Hour dial"
+        case .deviation: "Deviation from the mean"
+        case .rangeBand: "Range band · low, average, high"
+        case .dumbbell: "Dumbbell"
+        case .dotStrip: "Dot strip · median"
+        case .spanDay: "Spans · day lanes"
+        case .spanDates: "Spans · calendar"
+        case .heatYear: "Heat grid · a year, today marked"
+        case .heatYears: "Heat grid · three years, paged"
+        case .edgeEmpty: "Edge · no data"
+        case .edgeSinglePoint: "Edge · one point"
+        case .edgeRanges: "Edge · tiny and huge values"
+        case .edgeLongNames: "Edge · long names"
         }
     }
 }
@@ -356,6 +390,191 @@ public struct MisotoChartCard: View {
                 interpolation: .stepped,
                 title: "Spending against budget"
             )
+        case .barHighlighted:
+            MisotoBarChart(
+                categories: ["2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"],
+                series: [ChartSeries("Flights", values: data([12, 2, 4, 9, 14, 22, 17, 11]))],
+                showsValues: true,
+                highlighted: alternate ? 0 : 7,
+                height: 130,
+                title: "Flights by year"
+            )
+        case .lineTrend:
+            let plays = data([212, 188, 240, 265, 231, 298, 274, 310, 286, 342, 318, 141])
+            MisotoLineChart(
+                categories: Self.months,
+                series: [ChartSeries("Plays", values: plays)],
+                interpolation: .soft,
+                showsExtremes: true,
+                reference: .average(of: Array(plays.dropLast())),
+                lastIsProvisional: true,
+                height: 140,
+                title: "Plays by month"
+            )
+        case .share:
+            let plays = data([18, 42, 31, 12, 0, 26, 64, 58, 22, 9, 35, 47])
+            let all: [Double] = [410, 520, 380, 455, 0, 610, 720, 540, 495, 380, 430, 505]
+            MisotoShareChart(
+                zip(Self.months, zip(plays, all)).map { ChartShare($0, count: $1.0, of: $1.1) },
+                countTitle: "Plays",
+                shareTitle: "Share of all listening",
+                format: .unit("plays"),
+                title: "An artist by month"
+            )
+        case .hourColumns:
+            MisotoHourColumns(
+                data([0, 0, 0, 0, 0, 0, 1, 3, 9, 4, 2, 2, 6, 5, 1, 0, 2, 4, 11, 7, 3, 1, 0, 0]),
+                format: .unit("visits"),
+                title: "Visits by hour"
+            )
+        case .hourDial:
+            MisotoHourDial(
+                Self.heartRate(alternate: alternate),
+                centerValue: alternate ? "66" : "62",
+                centerLabel: "bpm average",
+                night: ChartHourSpan(from: 23, to: 7),
+                nightLabel: "Asleep 23:00–07:00",
+                format: .unit("bpm"),
+                diameter: 220,
+                title: "Heart rate through the day"
+            )
+        case .deviation:
+            MisotoDeviationChart(
+                categories: Self.months,
+                values: data([6.1, 6.4, 7.0, 7.9, 8.6, 8.1, 7.4, 7.6, 8.3, 7.2, 6.3, 5.8]),
+                format: Self.thousands,
+                title: "Steps by month against the year's mean"
+            )
+        case .rangeBand:
+            MisotoRangeBand(
+                Self.restingHeartRate(alternate: alternate),
+                format: .unit("bpm"),
+                title: "Resting heart rate"
+            )
+        case .dumbbell:
+            MisotoDumbbellChart(
+                zip(["Sleep", "Deep sleep", "Time in bed", "Awake"], zip(data([6.4, 1.1, 7.6, 0.9]), data([7.2, 1.2, 7.9, 0.5]))).map {
+                    ChartPair($0, from: $1.0, to: $1.1)
+                },
+                from: "Last month",
+                to: "This month",
+                format: .unit("h"),
+                title: "Sleep, last month and this"
+            )
+        case .dotStrip:
+            MisotoDotStrip(
+                Self.flightTimes(alternate: alternate),
+                highlighted: 4,
+                format: ChartValueFormat { "\(Int($0) / 60) h \(Int($0) % 60) min" },
+                title: "Flight times on this route"
+            )
+        case .spanDay:
+            MisotoSpanChart(
+                rows: Self.dayLanes(alternate: alternate),
+                axis: .day,
+                mark: 14.5,
+                markLabel: "Now",
+                total: .unit("h"),
+                title: "Time at home by day"
+            )
+        case .spanDates:
+            let axis = ChartSpanAxis.dates(from: Self.yearStart, through: Self.day(364), calendar: Self.sampleCalendar)
+            MisotoSpanChart(
+                rows: Self.trips(on: axis, alternate: alternate),
+                axis: axis,
+                mark: 332,
+                markLabel: "Today",
+                total: .unit("days"),
+                title: "Trips this year"
+            )
+        case .heatYear:
+            MisotoHeatGrid(
+                days: Self.yearOfDays(count: 365, alternate: alternate),
+                startingOn: Self.yearStart,
+                calendar: Self.sampleCalendar,
+                today: Self.day(332),
+                format: .unit("km"),
+                title: "Distance by day"
+            )
+        case .heatYears:
+            MisotoHeatGrid(
+                days: Self.yearOfDays(count: 1064, alternate: alternate),
+                startingOn: Self.day(-731),
+                calendar: Self.sampleCalendar,
+                today: Self.day(332),
+                format: .unit("plays"),
+                title: "Plays by day"
+            )
+        case .edgeEmpty:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                MisotoBarChart(categories: [], series: [], height: 80, title: "Empty bars")
+                MisotoRangeBand([ChartReading(gap: "Mon"), ChartReading(gap: "Tue")], height: 80, title: "Unmeasured band")
+                MisotoSpanChart(rows: [], axis: .day, title: "Empty lanes")
+                MisotoDotStrip([], title: "Empty strip")
+            }
+        case .edgeSinglePoint:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                MisotoLineChart([ChartDatum("Nov", 42)], height: 80, title: "One point")
+                MisotoBarChart([ChartDatum("Nov", 42)], showsValues: true, height: 80, title: "One bar")
+                MisotoRangeBand([ChartReading("Nov 29", low: 52, average: 58, high: 67)], format: .unit("bpm"), height: 80, title: "One reading")
+                MisotoDotStrip([ChartDatum("QF 21", 545)], title: "One dot")
+                MisotoSparkline([42], title: "One value")
+            }
+        case .edgeRanges:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                MisotoBarChart(
+                    categories: Array(Self.week.prefix(5)),
+                    series: [ChartSeries("Dose", values: data([0.002, 0.0035, 0.0012, 0.004, 0.0028]))],
+                    showsValues: true,
+                    height: 100,
+                    title: "Tiny values"
+                )
+                MisotoLineChart(
+                    categories: Array(Self.months.prefix(6)),
+                    series: [ChartSeries("Views", values: data([1_240_000, 3_800_000, 2_950_000, 7_400_000, 12_600_000, 9_100_000]))],
+                    area: .gradient,
+                    showsExtremes: true,
+                    format: .compact,
+                    height: 110,
+                    title: "Huge values"
+                )
+                MisotoLineChart(
+                    categories: Array(Self.week.prefix(5)),
+                    series: [ChartSeries("Weight", values: data([70.02, 70.04, 70.01, 70.05, 70.03]))],
+                    includesZero: false,
+                    format: .unit("kg", maximumFractionDigits: 2),
+                    height: 100,
+                    title: "A narrow range far from zero"
+                )
+            }
+        case .edgeLongNames:
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                MisotoBarChart(
+                    categories: ["Groceries and household", "Transport and fuel", "Health insurance premiums", "Dining"],
+                    series: [ChartSeries("Spend", values: data([620, 410, 280, 190]))],
+                    showsValues: true,
+                    height: 110,
+                    title: "Long names on a column axis"
+                )
+                MisotoRangeChart(
+                    [
+                        ChartRange("Kingsford Smith International", low: 11, high: 24),
+                        ChartRange("Haneda", low: 4, high: 13),
+                        ChartRange("Melbourne Tullamarine Terminal 2", low: 8, high: 19),
+                    ],
+                    format: ChartValueFormat { "\(Int($0.rounded()))°" },
+                    title: "Long names beside tracks"
+                )
+                MisotoSpanChart(
+                    rows: [
+                        ChartSpanRow("Shinjuku Gyoen National Garden", spans: [ChartSpan("09:10–11:40", start: 9.2, end: 11.7)]),
+                        ChartSpanRow("Home", spans: [ChartSpan("00:00–08:30", start: 0, end: 8.5), ChartSpan("19:00–24:00", start: 19, end: 24)]),
+                    ],
+                    axis: .day,
+                    total: .unit("h"),
+                    title: "Long names beside lanes"
+                )
+            }
         }
     }
 
@@ -391,6 +610,78 @@ public struct MisotoChartCard: View {
             let wave = (index * index * (alternate ? 5 : 3) + index * 7) % 17
             return wave < 2 ? nil : wave < 6 ? 0 : Double(wave - 5) / 2
         }
+    }
+
+    /// 1 January 2026, UTC, and the days counted from it.
+    private static let yearStart = Date(timeIntervalSince1970: 1_767_225_600)
+
+    private static func day(_ offset: Int) -> Date {
+        yearStart.addingTimeInterval(Double(offset) * 86_400)
+    }
+
+    /// Days from a fixed sequence with a few exceptional ones, so a linear scale would wash the rest out.
+    private static func yearOfDays(count: Int, alternate: Bool) -> [Double?] {
+        (0..<count).map { index in
+            let wave = (index * index * (alternate ? 5 : 3) + index * 11) % 23
+            if index % 97 == 40 { return 48 }
+            return wave < 7 ? 0 : Double(wave - 6)
+        }
+    }
+
+    private static func heartRate(alternate: Bool) -> [Double?] {
+        let day: [Double?] = [52, 50, 49, 48, 48, 50, 55, 63, 71, 74, 70, 68, 72, 69, 66, nil, 78, 96, 112, 84, 70, 64, 58, 54]
+        return alternate ? day.map { $0.map { $0 + 4 } } : day
+    }
+
+    private static func restingHeartRate(alternate: Bool) -> [ChartReading] {
+        let lows: [Double] = [51, 52, 50, 49, 0, 0, 53, 54, 52, 50, 51, 49, 48, 50]
+        let spreads: [Double] = [9, 12, 8, 14, 0, 0, 11, 16, 10, 9, 13, 8, 10, 12]
+        return lows.indices.map { index in
+            let label = "Nov \(index + 10)"
+            guard lows[index] > 0 else { return ChartReading(gap: label) }
+            let low = lows[index] + (alternate ? 3 : 0)
+            return ChartReading(label, low: low, average: low + spreads[index] * 0.4, high: low + spreads[index])
+        }
+    }
+
+    /// Minutes in the air for twenty-six flights on one route, bunched with two long outliers.
+    private static func flightTimes(alternate: Bool) -> [ChartDatum] {
+        let minutes: [Double] = [545, 552, 538, 561, 549, 547, 570, 556, 543, 551, 548, 566, 559, 541, 553, 550, 546, 612, 557, 544, 563, 549, 552, 640, 547, 555]
+        return minutes.indices.map { ChartDatum("QF \(21 + $0 % 3)", minutes[$0] + (alternate ? Double($0 % 5) * 3 : 0)) }
+    }
+
+    private static func dayLanes(alternate: Bool) -> [ChartSpanRow] {
+        let shift = alternate ? 1.0 : 0.0
+        return [
+            ChartSpanRow("Mon 23", spans: [
+                ChartSpan("Home · 00:00–07:40", start: -2, end: 7.67),
+                ChartSpan("Commute · 07:40–08:20", start: 7.67, end: 8.33, isQuiet: true),
+                ChartSpan("Home · 18:30–24:00", start: 18.5 + shift, end: 26),
+            ]),
+            ChartSpanRow("Tue 24", spans: [
+                ChartSpan("Home · 00:00–08:10", start: 0, end: 8.17),
+                ChartSpan("Home · 12:20–12:30", start: 12.33, end: 12.5),
+                ChartSpan("Home · 19:45–24:00", start: 19.75 + shift, end: 24),
+            ]),
+            ChartSpanRow("Wed 25", spans: [ChartSpan("Home · 00:00–24:00", start: 0, end: 24)]),
+            ChartSpanRow("Thu 26", spans: [
+                ChartSpan("Home · 00:00–06:50", start: 0, end: 6.83),
+                ChartSpan("Home · 21:15–24:00", start: 21.25 - shift, end: 24),
+            ]),
+            ChartSpanRow("Fri 27", spans: []),
+        ]
+    }
+
+    private static func trips(on axis: ChartSpanAxis, alternate: Bool) -> [ChartSpanRow] {
+        func trip(_ label: String, _ from: Int, _ through: Int) -> [ChartSpan] {
+            [axis.span(label, from: day(from), through: day(through + (alternate ? 4 : 0)))].compactMap { $0 }
+        }
+        return [
+            ChartSpanRow("Tokyo", spans: trip("Tokyo · 27 Dec – 8 Jan", -5, 7) + trip("Tokyo · 3 – 16 Oct", 275, 288)),
+            ChartSpanRow("Hobart", spans: trip("Hobart · 14 – 22 Feb", 44, 52)),
+            ChartSpanRow("Shanghai", spans: trip("Shanghai · 2 – 30 May", 121, 149)),
+            ChartSpanRow("Kyoto", spans: trip("Kyoto · 20 – 27 Nov", 323, 330)),
+        ]
     }
 
     private static func heatMatrix(alternate: Bool) -> [[Double?]] {

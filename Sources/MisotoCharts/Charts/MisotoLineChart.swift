@@ -16,6 +16,9 @@ public struct MisotoLineChart: View {
     private let stacked: Bool
     private let showsPoints: Bool
     private let includesZero: Bool
+    private let showsExtremes: Bool
+    private let reference: ChartReference?
+    private let lastIsProvisional: Bool
     private let format: ChartValueFormat
     private let height: CGFloat
     private let title: String?
@@ -30,6 +33,10 @@ public struct MisotoLineChart: View {
     ///   - stacked: Each series stands on the ones before it, so the top line is the total.
     ///   - includesZero: Whether the value axis starts at zero. Turn it off for a quantity whose zero means
     ///     nothing (a heart rate, a temperature); an area always includes it, since its height is the value.
+    ///   - showsExtremes: Prints the first series' highest and lowest value beside their points.
+    ///   - reference: A level ruled across the plot and named beneath it: the window's mean, a goal.
+    ///   - lastIsProvisional: The last point is a period still running. It is drawn hollow at the end of a
+    ///     dashed segment and kept out of the extremes, so a part of a month is not read as a month.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     public init(
         categories: [String],
@@ -40,6 +47,9 @@ public struct MisotoLineChart: View {
         stacked: Bool = false,
         showsPoints: Bool = false,
         includesZero: Bool = true,
+        showsExtremes: Bool = false,
+        reference: ChartReference? = nil,
+        lastIsProvisional: Bool = false,
         format: ChartValueFormat = .number,
         height: CGFloat = 180,
         title: String? = nil,
@@ -53,6 +63,9 @@ public struct MisotoLineChart: View {
         self.stacked = stacked
         self.showsPoints = showsPoints
         self.includesZero = includesZero || area != nil
+        self.showsExtremes = showsExtremes
+        self.reference = reference
+        self.lastIsProvisional = lastIsProvisional
         self.format = format
         self.height = height
         self.title = title
@@ -67,6 +80,9 @@ public struct MisotoLineChart: View {
         area: ChartFill? = nil,
         showsPoints: Bool = false,
         includesZero: Bool = true,
+        showsExtremes: Bool = false,
+        reference: ChartReference? = nil,
+        lastIsProvisional: Bool = false,
         format: ChartValueFormat = .number,
         height: CGFloat = 180,
         title: String? = nil,
@@ -80,6 +96,9 @@ public struct MisotoLineChart: View {
             area: area,
             showsPoints: showsPoints,
             includesZero: includesZero,
+            showsExtremes: showsExtremes,
+            reference: reference,
+            lastIsProvisional: lastIsProvisional,
             format: format,
             height: height,
             title: title,
@@ -93,7 +112,7 @@ public struct MisotoLineChart: View {
     private var scale: ChartScale {
         stacked
             ? .nice(BarLayout.stackTotals(values))
-            : .nice(values.flatMap { $0 }, includesZero: includesZero)
+            : .nice(values.flatMap { $0 } + (reference.map { [$0.value] } ?? []), includesZero: includesZero)
     }
 
     private func reading(_ index: Int) -> String {
@@ -112,11 +131,12 @@ public struct MisotoLineChart: View {
                     categories: categories,
                     slots: .edges,
                     height: height,
+                    reservesValueRow: showsExtremes,
                     callout: current.map(reading),
                     selected: current,
-                    select: { selected = $0 }
+                    select: { _selected.set($0, by: $1) }
                 ) { rect in
-                    AnimatedValues(values) { live in
+                    AnimatedValues(values, scale: scale) { live in
                         Canvas { context, _ in
                             CartesianMarks.lines(
                                 context,
@@ -132,7 +152,10 @@ public struct MisotoLineChart: View {
                                 showsPoints: showsPoints,
                                 progress: progress,
                                 selected: current,
-                                ink: ink
+                                ink: ink,
+                                reference: reference?.value,
+                                extremes: showsExtremes && !stacked ? .init(format: format, font: ink.valueFont, color: ink.value) : nil,
+                                provisionalLast: lastIsProvisional
                             )
                         }
                     }
@@ -142,8 +165,11 @@ public struct MisotoLineChart: View {
             if series.count > 1 {
                 ChartLegend(items: series.indices.map { .init(id: $0, name: series[$0].name, color: colors[$0]) })
             }
+            if let reference {
+                ChartRuleKey(name: reference.label, value: format(reference.value))
+            }
         }
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
@@ -241,9 +267,9 @@ public struct MisotoComboChart: View {
                     height: height,
                     callout: current.map(reading),
                     selected: current,
-                    select: { selected = $0 }
+                    select: { _selected.set($0, by: $1) }
                 ) { rect in
-                    AnimatedValues(values) { live in
+                    AnimatedValues(values, scale: scale) { live in
                         Canvas { context, _ in
                             CartesianMarks.bars(
                                 context,
@@ -283,7 +309,7 @@ public struct MisotoComboChart: View {
                 .init(id: $0, name: all[$0].name, color: $0 < bars.count ? barColors[$0] : lineColors[$0 - bars.count])
             })
         }
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
@@ -387,7 +413,7 @@ public struct MisotoSparkline: View {
                             width: proxy.size.width - Self.inset * 2,
                             clamped: true
                         )
-                        selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                        _selected.set(ChartSelectionRules.after(pointer, hit: hit, current: current), by: pointer)
                     }
                 }
             }
@@ -399,7 +425,7 @@ public struct MisotoSparkline: View {
                     .transaction { $0.animation = nil }
             }
         }
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title ?? MisotoChartStrings.chart)
         .accessibilityValue(values.last.map { format($0) } ?? "")
@@ -419,7 +445,15 @@ public struct MisotoSparkline: View {
         progress: CGFloat,
         selected: Int?
     ) {
-        guard values.count > 1, progress > 0 else { return }
+        guard progress > 0 else { return }
+        if values.count == 1 {
+            // One value has no shape; it is still a reading, so it is the dot the line would have ended on.
+            context.fill(
+                CartesianMarks.dot(CGPoint(x: size.width - inset, y: size.height / 2), radius: ChartMetrics.dotRadius),
+                with: .color(tint.opacity(Double(progress)))
+            )
+        }
+        guard values.count > 1 else { return }
         let rect = CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
         let finite = values.filter(\.isFinite)
         let low = finite.min() ?? 0

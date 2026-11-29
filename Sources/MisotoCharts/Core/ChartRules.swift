@@ -58,6 +58,27 @@ enum AxisLabelPlacement {
     }
 }
 
+extension AxisLabelPlacement {
+    /// The widest a label may print before it is cut: its own share of the row, so four long names are each cut
+    /// and all four still print, and never less than `minimum` (a short word at the reader's text size), so
+    /// twelve months are left alone.
+    static func longestLabel(width: CGFloat, count: Int, minimum: CGFloat = 56) -> CGFloat {
+        max(width / CGFloat(max(count, 1)) - gap, minimum)
+    }
+
+    /// `label`, or its start and an ellipsis when it measures wider than `limit`.
+    static func truncated(_ label: String, to limit: CGFloat, measure: (String) -> CGFloat) -> String {
+        guard measure(label) > limit else { return label }
+        var kept = Array(label)
+        while kept.count > 1 {
+            kept.removeLast()
+            let candidate = String(kept).trimmingCharacters(in: .whitespaces) + "…"
+            if measure(candidate) <= limit { return candidate }
+        }
+        return String(kept) + "…"
+    }
+}
+
 /// How a finger on a chart is read. A tap names only the mark it lands on, so a tap on empty ground can clear; a
 /// scrub always takes the nearest mark, so the reading never blinks out while the finger moves.
 enum ChartPointer: Sendable {

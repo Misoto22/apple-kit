@@ -47,20 +47,85 @@ public struct ChartRange: Hashable, Sendable {
     }
 }
 
+/// A level a chart's marks are read against, ruled across the plot and named beneath it: a mean, a target, a
+/// budget.
+public struct ChartReference: Hashable, Sendable {
+    /// What the rule is, in the key: "Average", "Goal".
+    public var label: String
+    public var value: Double
+
+    public init(_ label: String, _ value: Double) {
+        self.label = label
+        self.value = value
+    }
+
+    /// The mean of `values`, named "Average" in the reader's language; nil when there is nothing to average.
+    public static func average(of values: [Double]) -> ChartReference? {
+        let finite = values.filter(\.isFinite)
+        guard !finite.isEmpty else { return nil }
+        return ChartReference(MisotoChartStrings.average, finite.reduce(0, +) / Double(finite.count))
+    }
+}
+
 /// How a chart prints and speaks a value, with its unit.
 public struct ChartValueFormat: Sendable {
     public var string: @Sendable (Double) -> String
+    /// How the same value prints on an axis tick, where the gutter is narrow; nil prints it as `string` does.
+    public var tick: (@Sendable (Double) -> String)?
+    /// The value at a given number of decimals, for a scale whose ticks are closer together than the format's
+    /// own rounding: 70.02 and 70.04 must not both print "70". The built-in formats have one.
+    var precise: (@Sendable (Double, Int) -> String)?
 
-    public init(_ string: @escaping @Sendable (Double) -> String) {
+    /// - Parameters:
+    ///   - tick: A shorter form for axis ticks (`12M` beside a plot whose callout says `12,000,000`).
+    public init(_ string: @escaping @Sendable (Double) -> String, tick: (@Sendable (Double) -> String)? = nil) {
         self.string = string
+        self.tick = tick
     }
 
     public func callAsFunction(_ value: Double) -> String {
         value.isFinite ? string(value) : ""
     }
 
-    /// Grouped digits with at most one decimal: `1,204.5`.
-    public static let number = ChartValueFormat { $0.formatted(.number.precision(.fractionLength(0...1))) }
+    /// The format an axis prints its ticks in.
+    var axis: ChartValueFormat {
+        var format = tick.map { ChartValueFormat($0) } ?? self
+        format.precise = precise
+        return format
+    }
+
+    /// The labels of a scale's ticks. When two ticks would print alike, they are printed with the decimals their
+    /// spacing needs instead, where the format knows how.
+    func labels(for ticks: [Double]) -> [String] {
+        let plain = ticks.map { self($0) }
+        guard let precise, Set(plain).count < plain.count else { return plain }
+        let sorted = ticks.filter(\.isFinite).sorted()
+        let spacing = zip(sorted, sorted.dropFirst()).map { $1 - $0 }.filter { $0 > 0 }.min() ?? 1
+        let digits = min(max(Int((-log10(spacing)).rounded(.up)), 0), 6)
+        return ticks.map { $0.isFinite ? precise($0, digits) : "" }
+    }
+
+    /// Grouped digits: `1,204.5`. A value under one keeps the digits that tell it from its neighbours (`0.004`,
+    /// not `0`); on an axis, ten thousand and up prints compact (`12K`, `3.4M`) so the gutter stays narrow.
+    public static let number: ChartValueFormat = {
+        var format = ChartValueFormat(
+            { $0.formatted(.number.precision(.fractionLength(0...fractionDigits($0)))) },
+            tick: { value in
+                abs(value) >= 10_000
+                    ? value.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
+                    : value.formatted(.number.precision(.fractionLength(0...fractionDigits(value))))
+            }
+        )
+        format.precise = { value, digits in value.formatted(.number.precision(.fractionLength(digits))) }
+        return format
+    }()
+
+    /// The decimals a value needs to be told from zero: one for ordinary values, up to four for small ones.
+    static func fractionDigits(_ value: Double) -> Int {
+        let size = abs(value)
+        guard size > 0, size < 1, size.isFinite else { return 1 }
+        return min(max(Int((-log10(size)).rounded(.up)) + 1, 1), 4)
+    }
     /// Compact: `1.2K`, `3.4M`.
     public static let compact = ChartValueFormat {
         $0.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
@@ -69,8 +134,15 @@ public struct ChartValueFormat: Sendable {
     public static let percent = ChartValueFormat { $0.formatted(.percent.precision(.fractionLength(0))) }
 
     /// A number followed by a unit: `72 bpm`.
-    public static func unit(_ unit: String) -> ChartValueFormat {
-        ChartValueFormat { "\($0.formatted(.number.precision(.fractionLength(0...1)))) \(unit)" }
+    ///
+    /// - Parameter maximumFractionDigits: The most decimals a value prints: two for a body mass that moves by
+    ///   tens of grams.
+    public static func unit(_ unit: String, maximumFractionDigits: Int = 1) -> ChartValueFormat {
+        var format = ChartValueFormat {
+            "\($0.formatted(.number.precision(.fractionLength(0...max(maximumFractionDigits, 0))))) \(unit)"
+        }
+        format.precise = { value, digits in "\(value.formatted(.number.precision(.fractionLength(digits)))) \(unit)" }
+        return format
     }
 }
 
