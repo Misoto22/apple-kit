@@ -118,21 +118,27 @@ public struct MisotoBarChart: View {
                 case .vertical:
                     vertical(ink: ink, colors: colors, progress: progress)
                 case .horizontal:
-                    AnimatedValues(values) { live in
-                        HorizontalBars(
-                            categories: categories,
-                            series: series,
-                            live: live,
-                            colors: colors,
-                            arrangement: arrangement,
-                            fill: fill,
-                            format: format,
-                            progress: progress,
-                            selected: current,
-                            select: { selected = ChartSelectionRules.afterTap($0, current: current) }
-                        )
+                    VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                        // A row prints one figure; with several series the parts are read here, on the selected row.
+                        if series.count > 1 {
+                            ChartCallout(text: current.map(reading), anchor: 0)
+                        }
+                        AnimatedValues(values) { live in
+                            HorizontalBars(
+                                categories: categories,
+                                series: series,
+                                live: live,
+                                colors: colors,
+                                arrangement: arrangement,
+                                fill: fill,
+                                format: format,
+                                progress: progress,
+                                selected: current,
+                                select: { selected = ChartSelectionRules.afterTap($0, current: current) }
+                            )
+                        }
+                        .chartDataAnimation(values, reduceMotion: reduceMotion)
                     }
-                    .chartDataAnimation(values, reduceMotion: reduceMotion)
                 }
             }
             if series.count > 1 {

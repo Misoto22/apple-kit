@@ -290,13 +290,17 @@ enum CartesianMarks {
             if crowded, item.value != high, item.value != low, item.category != selected { continue }
             let local = CGFloat(ChartStagger.local(Double(progress), index: item.category, count: categories))
             let grown = BarLayout.grown(item.rect, fromY: zero, progress: local)
-            let below = item.value < 0
+            // A bar hanging under zero carries its figure under it, unless that would leave the plot: then the
+            // figure stands on the zero line, over the bar.
+            let height = context.measure(texts[index], font: labels.font).height
+            let below = item.value < 0 && grown.maxY + 3 + height <= rect.maxY
+            let onZero = item.value < 0 && !below
             var layer = context
             layer.opacity = Double(local) * ChartSelectionRules.emphasis(item.category, selected: selected)
             let x = min(max(grown.midX, rect.minX + widths[index] / 2), rect.maxX - widths[index] / 2)
             layer.label(
                 texts[index],
-                at: CGPoint(x: x, y: below ? grown.maxY + 3 : grown.minY - 3),
+                at: CGPoint(x: x, y: below ? grown.maxY + 3 : (onZero ? zero : grown.minY) - 3),
                 anchor: below ? .top : .bottom,
                 font: labels.font,
                 color: labels.color
@@ -374,8 +378,7 @@ enum CartesianMarks {
             }
             if let selected, points[index].indices.contains(selected) {
                 let point = points[index][selected]
-                revealed.fill(dot(point, radius: ChartMetrics.selectedDotRadius), with: .color(ink.theme.colors.paper))
-                revealed.stroke(dot(point, radius: ChartMetrics.selectedDotRadius), with: .color(color), lineWidth: ChartMetrics.lineWidth)
+                revealed.ring(at: point, radius: ChartMetrics.selectedDotRadius, color: color)
             }
         }
     }

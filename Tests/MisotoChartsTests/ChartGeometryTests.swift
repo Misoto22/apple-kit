@@ -164,6 +164,23 @@ struct ChartPathTests {
         #expect(tangents[0] == 0 && tangents[1] == 0 && tangents[2] == 0 && tangents[3] == 0)
     }
 
+    @Test func curvatureRunsFromAStraightLineToTheFullCurveAndNeverOvershoots() {
+        let points = [CGPoint(x: 0, y: 40), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 30), CGPoint(x: 30, y: 10)]
+        let straight = ChartPath.line(points, interpolation: .linear).strokedPath(.init(lineWidth: 1))
+        let flat = ChartPath.line(points, interpolation: .curved(0)).strokedPath(.init(lineWidth: 1))
+        #expect(flat.boundingRect == straight.boundingRect)
+        // Halfway along the first segment a straight line passes through (5, 20); the curves bow away from it,
+        // the fuller the further.
+        #expect(flat.contains(CGPoint(x: 5, y: 20)))
+        #expect(!ChartPath.line(points, interpolation: .smooth).strokedPath(.init(lineWidth: 1)).contains(CGPoint(x: 5, y: 20)))
+        for bend in [0.25, 0.5, 1.0, 4.0] {
+            let box = ChartPath.line(points, interpolation: .curved(bend)).boundingRect
+            #expect(box.minY >= -0.001 && box.maxY <= 40.001)
+        }
+        #expect(ChartInterpolation.smooth == .curved(1))
+        #expect(ChartInterpolation.soft == .curved(0.5))
+    }
+
     @Test func aSteppedLineChangesValueHalfwayBetweenTwoPoints() {
         let path = ChartPath.line([CGPoint(x: 0, y: 10), CGPoint(x: 20, y: 30)], interpolation: .stepped)
         let stroked = path.strokedPath(.init(lineWidth: 2))
@@ -239,6 +256,21 @@ struct PolarMathTests {
         #expect(PolarMath.spokeIndex(at: CGPoint(x: 99, y: 10), centre: centre, count: 6) == 0)
         #expect(PolarMath.spokeIndex(at: CGPoint(x: 100, y: 190), centre: centre, count: 6) == 3)
         #expect(PolarMath.spokeIndex(at: centre, centre: centre, count: 6) == nil)
+    }
+
+    @Test func concentricRingsFillFromTheOutsideInAndAPointFindsItsRing() {
+        let thickness = PolarMath.ringThickness(count: 3, outer: 90, hole: 0.4, gap: 3)
+        #expect(thickness == 16)
+        #expect(PolarMath.ringRadius(0, outer: 90, thickness: 16, gap: 3) == 82)
+        #expect(PolarMath.ringRadius(2, outer: 90, thickness: 16, gap: 3) == 44)
+        func ring(_ distance: CGFloat) -> Int? {
+            PolarMath.ringIndex(at: CGPoint(x: 100 + distance, y: 100), centre: centre, outer: 90, thickness: 16, gap: 3, count: 3)
+        }
+        #expect(ring(85) == 0)
+        #expect(ring(60) == 1)
+        #expect(ring(40) == 2)
+        #expect(ring(20) == nil)
+        #expect(ring(95) == nil)
     }
 
     @Test @MainActor func aGaugeFillsByItsShareOfTheRange() {

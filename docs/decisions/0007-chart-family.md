@@ -31,10 +31,11 @@ Every chart is a SwiftUI `Canvas` inside an `Animatable` view, over pure geometr
 | Kit view | EvilCharts family and variants covered | Closed variants |
 | --- | --- | --- |
 | `MisotoBarChart` | bar: default, horizontal, stacked, percent, gradient, hatched, hover-highlight, printed values | `orientation` (vertical, horizontal), `arrangement` (grouped, stacked, percent), `ChartFill` (solid, gradient, hatched) |
-| `MisotoLineChart` | line and area: multi-series, gradient/solid/hatched area, bump/monotone and step curves, dashed stroke, glowing stroke, dots, stacked area | `ChartInterpolation` (linear, smooth, stepped), `ChartStroke` (solid, dashed, glowing), `area` (`ChartFill?`), `stacked` |
+| `MisotoLineChart` | line and area: multi-series, gradient/solid/hatched area, bump/monotone and step curves, dashed stroke, glowing stroke, dots, stacked area | `ChartInterpolation` (linear, curved with a 0–1 curvature, stepped), `ChartStroke` (solid, dashed, glowing), `area` (`ChartFill?`), `stacked` |
 | `MisotoSparkline` | (no EvilCharts equivalent; the inline form of line/area) | `ChartInterpolation`, `area` |
 | `MisotoDonutChart` | pie, donut, padded rounded sectors, labels, centre figure | `ringRatio` (0 is a pie) |
-| `MisotoGauge` | radial: full, semi; progress rings | `ChartGaugeShape` (ring, semicircle) |
+| `MisotoGauge` | radial: full, semi, for one value | `ChartGaugeShape` (ring, semicircle) |
+| `MisotoRadialBarChart` | radial: several values as concentric rings | none |
 | `MisotoRadarChart` | radar: filled, lines, polygon or circle grid, multi-series | `ChartRadarGrid` (polygon, circle), `filled` |
 | `MisotoHeatGrid` | heatmap: calendar, rounded cells, Monday start, thresholds | `ChartHeatLayout` (calendar, matrix) |
 | `MisotoProportionStrip` | (bar "expanded" at one row; `kioku`'s share strip) | none |
@@ -49,10 +50,10 @@ Not taken from EvilCharts, with reasons: **sankey** (no app has flow data); **an
 
 - **Tokens only.** Ink, hairline, accent, type and radii come from `Theme`; durations and curves from `MisotoMotion`. Series colours come from a `ChartPalette` in the environment whose default is derived from theme roles (accent, ink tones, status hues); an app sets its own once with `.chartPalette(_:)`. The chart metrics the kit needs (bar width cap, stroke widths, dim share) are named once in `ChartMetrics`.
 - **A scale or labelled values on every chart.** Cartesian charts print value ticks and thinned category labels with both ends always kept; a horizontal bar, a strip, a range row, a donut and a gauge print their values; a radar prints its ring scale; a heat grid prints its legend scale; a sparkline prints its latest value and marks its extremes.
-- **Selection** by tap and by horizontal scrub (a UIKit pan on iOS that declines vertical drags, so a chart in a scroll view does not block it), a callout line with reserved height above the plot, unselected marks dimmed, selection changes never animated. `.sensoryFeedback(.selection)` per `docs/haptics.md`.
+- **Selection** by tap and by horizontal scrub (a UIKit pan on iOS that declines vertical drags, so a chart in a scroll view does not block it), a callout line with reserved height above the plot, unselected marks dimmed (a heat grid rings its cell instead, since its shades are the data), selection changes never animated. A selected point on a line is a true hollow ring cut out of the canvas, not a patch of paper colour, so it is right on any card. `.sensoryFeedback(.selection)` per `docs/haptics.md`.
 - **Accessibility.** One element per chart with an `AXChartDescriptor` (audio graph), a spoken summary of extremes, and the adjustable action stepping through marks.
 - **Dynamic Type.** Labels use theme type roles and scale; labels drawn inside chart geometry stop at `accessibility1` because the geometry does not grow with them, and the callout, legend and VoiceOver carry the full reading.
-- **Motion.** A new shared token `motion.drawDuration` (600 ms) and `Motion.draw` (emphasized curve). Marks arrive once when the chart is first 20% on screen, change value on the same curve, and leave the same way backwards when `.chartRevealed(false)` is set or the chart is removed with `.transition(.chartMarks)`. Under Reduce Motion everything lands at once.
+- **Motion.** A new shared token `motion.drawDuration` (600 ms) and `Motion.draw` (emphasized curve). Marks arrive once when the chart is first 20% on screen and change value on the same curve. They leave the way they came, backwards, on the shorter `Motion.slow` when `.chartRevealed(false)` is set or the chart is removed with `.transition(.chartMarks)`: the draw curve run backwards leaves the first marks lingering as stubs through its tail. Under Reduce Motion everything lands at once.
 
 ### 5. Stays app-specific
 

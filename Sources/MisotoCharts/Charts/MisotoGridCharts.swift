@@ -138,6 +138,7 @@ public struct MisotoHeatGrid: View {
                 }
                 HStack(spacing: theme.spacing.xs) {
                     HeatRowLabels(labels: rowLabels, rows: rows)
+                    HeatGridSizing(columns: columns, rows: rows) {
                     ChartEntrance { progress in
                         AnimatedValues([live]) { values in
                             Canvas { context, size in
@@ -146,8 +147,6 @@ public struct MisotoHeatGrid: View {
                         }
                         .chartDataAnimation([live], reduceMotion: reduceMotion)
                     }
-                    .aspectRatio(gridAspect, contentMode: .fit)
-                    .frame(maxWidth: widestGrid)
                     .overlay {
                         GeometryReader { proxy in
                             Color.clear.chartPointer { point, pointer in
@@ -158,6 +157,7 @@ public struct MisotoHeatGrid: View {
                                 selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
                             }
                         }
+                    }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -182,16 +182,6 @@ public struct MisotoHeatGrid: View {
         return CGFloat(columns) * (layout.maximumCell + ChartMetrics.cellGap) - ChartMetrics.cellGap
     }
 
-    /// The grid's width over its height, the gaps counted, so the canvas is exactly as tall as its rows.
-    private var gridAspect: CGFloat {
-        // The gap is a fixed share of a cell at the size the ratio is taken at; the canvas refits to its width.
-        let cell: CGFloat = 12
-        let gap = ChartMetrics.cellGap
-        let width = CGFloat(columns) * (cell + gap) - gap
-        let height = CGFloat(rows) * (cell + gap) - gap
-        return height > 0 ? max(width, 1) / height : 1
-    }
-
     private func draw(
         _ context: GraphicsContext,
         size: CGSize,
@@ -206,8 +196,10 @@ public struct MisotoHeatGrid: View {
         for (index, cell) in cells.enumerated() {
             let rect = layout.rect(column: cell.column, row: cell.row)
             let path = Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
-            let emphasis = ChartSelectionRules.emphasis(index, selected: current)
-            context.fill(path, with: .color(ink.track.opacity(emphasis)))
+            // The other cells keep their shade while one is selected: the shade is the data, and a grid of
+            // faded cells could no longer be read against its scale. The selected cell is ringed instead.
+            let emphasis = 1.0
+            context.fill(path, with: .color(ink.track))
             guard cell.value != nil, values.indices.contains(index) else { continue }
             let level = HeatGridLayout.level(values[index], maximum: top, levels: ChartMetrics.heatLevels)
             let local = ChartStagger.local(Double(progress), index: cell.column, count: columns)
@@ -218,6 +210,29 @@ public struct MisotoHeatGrid: View {
             if index == current {
                 context.stroke(path, with: .color(ink.value), lineWidth: ChartMetrics.lineWidth * 0.75)
             }
+        }
+    }
+}
+
+/// Sizes a heat grid to its cells: as wide as it is offered up to its largest cell, and exactly as tall as its
+/// rows at that width, so no row is cut and no space is left under the last.
+private struct HeatGridSizing: Layout {
+    let columns: Int
+    let rows: Int
+
+    private func grid(_ width: CGFloat?) -> HeatGridLayout {
+        let widest = HeatGridLayout(columns: columns, rows: rows, width: .infinity, gap: ChartMetrics.cellGap)
+        let limit = CGFloat(columns) * (widest.maximumCell + ChartMetrics.cellGap) - ChartMetrics.cellGap
+        return HeatGridLayout(columns: columns, rows: rows, width: min(width ?? limit, limit), gap: ChartMetrics.cellGap)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        grid(proposal.width).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
         }
     }
 }
@@ -504,9 +519,7 @@ public struct MisotoRangeChart: View {
                                     let x = dot / 2 + RangeLayout.x(values[2][index], scale: scale, width: width)
                                     var layer = context
                                     layer.opacity = Double(local)
-                                    let mark = CartesianMarks.dot(CGPoint(x: x, y: y), radius: dot / 2 + 1)
-                                    layer.fill(mark, with: .color(ink.theme.colors.paper))
-                                    layer.stroke(mark, with: .color(ink.value), lineWidth: ChartMetrics.lineWidth)
+                                    layer.ring(at: CGPoint(x: x, y: y), radius: dot / 2 + 1, color: ink.value)
                                 }
                             }
                             .frame(height: dot + 6)

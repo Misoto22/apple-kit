@@ -11,7 +11,8 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Shows or collapses the marks of every chart below, on ``MisotoMotion/Motion/draw``. The chart keeps its
+    /// Shows the marks of every chart below on ``MisotoMotion/Motion/draw``, or collapses them on
+    /// ``MisotoMotion/Motion/slow``. The chart keeps its
     /// place and its axes; to remove it from the layout as well, use `.transition(.chartMarks)`.
     nonisolated public func chartRevealed(_ revealed: Bool) -> some View {
         environment(\.chartRevealed, revealed)
@@ -65,7 +66,9 @@ struct ChartEntrance<Content: View>: View {
         let instant = reduceMotion || disabled
         let shown = revealed && transitionRevealed
         ChartProgress(progress: shown && (entered || instant) ? 1 : 0, content: content)
-            .animation(instant ? nil : Motion.draw, value: shown)
+            // Arriving, the marks draw themselves; leaving, they get out of the way on the shorter standard curve.
+            // The draw curve run backwards would leave the first marks lingering as stubs through its long tail.
+            .animation(instant ? nil : (shown ? Motion.draw : Motion.slow), value: shown)
             .animation(instant ? nil : Motion.draw, value: entered)
             .onScrollVisibilityChange(threshold: Self.visibleShare) { visible in
                 if visible { entered = true }

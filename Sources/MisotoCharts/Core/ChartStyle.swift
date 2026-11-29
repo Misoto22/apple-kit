@@ -160,6 +160,16 @@ extension GraphicsContext {
         draw(resolve(Text(verbatim: string).font(font).foregroundStyle(color)), at: point, anchor: anchor)
     }
 
+    /// A hollow ring: the marks already drawn under it are cut away, so whatever the chart stands on shows
+    /// through. A fill in the paper colour would be a patch of the wrong ground on a card.
+    func ring(at centre: CGPoint, radius: CGFloat, color: Color, lineWidth: CGFloat = ChartMetrics.lineWidth) {
+        let dot = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+        var hole = self
+        hole.blendMode = .destinationOut
+        hole.fill(dot, with: .color(.black))
+        stroke(dot, with: .color(color), lineWidth: lineWidth)
+    }
+
     func measure(_ string: String, font: Font) -> CGSize {
         resolve(Text(verbatim: string).font(font)).measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
     }

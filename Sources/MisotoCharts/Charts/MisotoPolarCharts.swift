@@ -329,6 +329,155 @@ public struct MisotoGauge: View {
     }
 }
 
+/// Several values against one maximum, as concentric arcs: goals met, quotas used, scores out of a hundred.
+/// Each ring's value is printed in the legend beneath; the first is outermost.
+///
+/// The arcs sweep round one after another when the chart arrives and unwind when it collapses. A tap or a scrub
+/// names one ring in the centre.
+public struct MisotoRadialBarChart: View {
+    private let data: [ChartDatum]
+    private let maximum: Double?
+    private let centerValue: String?
+    private let centerLabel: String?
+    private let format: ChartValueFormat
+    private let diameter: CGFloat
+    private let title: String?
+
+    @ChartSelectionState private var selected: Int?
+    @Environment(\.misotoTheme) private var theme
+    @Environment(\.chartPalette) private var palette
+    @ReduceMotion private var reduceMotion
+
+    /// The hole's radius as a share of the chart's, and the space between two rings.
+    private static let hole: CGFloat = 0.42
+    private static let gap: CGFloat = 4
+
+    /// - Parameters:
+    ///   - maximum: The value of a full ring; nil rounds up from the data.
+    ///   - centerValue: The figure in the hole while no ring is selected.
+    ///   - centerLabel: What that figure is, under it.
+    ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
+    public init(
+        _ data: [ChartDatum],
+        maximum: Double? = nil,
+        centerValue: String? = nil,
+        centerLabel: String? = nil,
+        format: ChartValueFormat = .number,
+        diameter: CGFloat = 180,
+        title: String? = nil,
+        selection: Binding<Int?>? = nil
+    ) {
+        self.data = data
+        self.maximum = maximum
+        self.centerValue = centerValue
+        self.centerLabel = centerLabel
+        self.format = format
+        self.diameter = diameter
+        self.title = title
+        self._selected = ChartSelectionState(selection)
+    }
+
+    private var values: [Double] { data.map { $0.value.isFinite ? max($0.value, 0) : 0 } }
+    private var current: Int? { ChartSelectionRules.valid(selected, count: data.count) }
+    private var full: Double {
+        if let maximum, maximum > 0 { return maximum }
+        return ChartScale.nice(values).upper
+    }
+
+    private func reading(_ index: Int) -> String {
+        ChartCallout.line(data[index].label, format(values[index]))
+    }
+
+    public var body: some View {
+        let ink = ChartInk(theme: theme, palette: palette)
+        let colors = data.indices.map { ink.series($0, explicit: data[$0].color) }
+        let full = full
+        let outer = diameter / 2
+        let thickness = PolarMath.ringThickness(count: data.count, outer: outer, hole: Self.hole, gap: Self.gap)
+        VStack(alignment: .center, spacing: theme.spacing.sm) {
+            ChartEntrance { progress in
+                AnimatedValues([values]) { live in
+                    Canvas { context, size in
+                        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+                        let shares = live.first ?? []
+                        for index in data.indices {
+                            let radius = PolarMath.ringRadius(index, outer: outer, thickness: thickness, gap: Self.gap)
+                            guard radius > 0 else { continue }
+                            let emphasis = ChartSelectionRules.emphasis(index, selected: current)
+                            let stroke = StrokeStyle(lineWidth: thickness, lineCap: .round)
+                            let track = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+                            context.stroke(track, with: .color(ink.track.opacity(emphasis)), lineWidth: thickness)
+                            let local = CGFloat(ChartStagger.local(Double(progress), index: index, count: data.count))
+                            let share = full > 0 && shares.indices.contains(index) ? min(max(shares[index] / full, 0), 1) : 0
+                            let sweep = CGFloat(share) * local
+                            guard sweep > 0 else { continue }
+                            var arc = Path()
+                            arc.addArc(
+                                center: centre,
+                                radius: radius,
+                                startAngle: .radians(PolarMath.top),
+                                endAngle: .radians(PolarMath.top + 2 * .pi * sweep),
+                                clockwise: false
+                            )
+                            context.stroke(arc, with: .color(colors[index].opacity(emphasis)), style: stroke)
+                        }
+                    }
+                }
+                .chartDataAnimation([values], reduceMotion: reduceMotion)
+            }
+            .frame(width: diameter, height: diameter)
+            .overlay {
+                let figure = current.map { format(values[$0]) } ?? centerValue
+                let caption = current.map { data[$0].label } ?? centerLabel
+                VStack(spacing: 0) {
+                    if let figure {
+                        Text(verbatim: figure)
+                            .font(theme.typography.headline.font.monospacedDigit())
+                            .foregroundStyle(theme.colors.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    if let caption {
+                        Text(verbatim: caption)
+                            .font(theme.typography.caption.font)
+                            .foregroundStyle(theme.colors.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                }
+                .frame(width: diameter * Self.hole - theme.spacing.sm)
+                .dynamicTypeSize(...ChartMetrics.geometryTextCeiling)
+                .transaction { $0.animation = nil }
+                .allowsHitTesting(false)
+            }
+            .chartPointer { point, pointer in
+                let hit = PolarMath.ringIndex(
+                    at: point,
+                    centre: CGPoint(x: outer, y: outer),
+                    outer: outer,
+                    thickness: thickness,
+                    gap: Self.gap,
+                    count: data.count
+                )
+                selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+            }
+            ChartLegend(
+                items: data.indices.map { .init(id: $0, name: data[$0].label, color: colors[$0], value: format(values[$0])) },
+                selected: current
+            )
+        }
+        .frame(maxWidth: .infinity)
+        .sensoryFeedback(.selection, trigger: current)
+        .chartAccessibility(
+            ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
+            reading: current.map(reading),
+            count: data.count,
+            selection: { current },
+            select: { selected = $0 }
+        )
+    }
+}
+
 /// The rings of a radar's scale.
 public enum ChartRadarGrid: Sendable, Hashable {
     /// Straight between the spokes: the rings are the polygon a full reading would draw.
@@ -511,14 +660,11 @@ public struct MisotoRadarChart: View {
                 color: index == selected ? ink.value : ink.label
             )
         }
-        // The ring scale, printed along the first spoke on a patch of paper so the spoke does not strike it out.
+        // The ring scale, printed beside the first spoke and under each ring, clear of the axis name above.
         for tick in scale.ticks where tick > scale.lower {
             let point = PolarMath.point(centre: centre, radius: radius * CGFloat(scale.fraction(tick)), angle: PolarMath.top)
             let text = format(tick)
-            let box = context.measure(text, font: ink.labelFont)
-            let patch = CGRect(x: point.x + 3, y: point.y - box.height / 2, width: box.width + 4, height: box.height)
-            context.fill(Path(roundedRect: patch, cornerRadius: 2), with: .color(ink.theme.colors.paper.opacity(0.85)))
-            context.label(text, at: CGPoint(x: patch.minX + 2, y: point.y), anchor: .leading, font: ink.labelFont, color: ink.label)
+            context.label(text, at: CGPoint(x: point.x + 5, y: point.y + 3), anchor: .topLeading, font: ink.labelFont, color: ink.label)
         }
         guard progress > 0 else { return }
         for (index, reading) in values.enumerated() {
@@ -533,10 +679,11 @@ public struct MisotoRadarChart: View {
             }
             context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: ChartMetrics.lineWidth, lineJoin: .round))
             for (axis, point) in points.enumerated() {
-                let isSelected = axis == selected
-                let dot = CartesianMarks.dot(point, radius: isSelected ? ChartMetrics.selectedDotRadius : ChartMetrics.dotRadius)
-                context.fill(dot, with: .color(isSelected ? ink.theme.colors.paper : color))
-                if isSelected { context.stroke(dot, with: .color(color), lineWidth: ChartMetrics.lineWidth) }
+                if axis == selected {
+                    context.ring(at: point, radius: ChartMetrics.selectedDotRadius, color: color)
+                } else {
+                    context.fill(CartesianMarks.dot(point, radius: ChartMetrics.dotRadius), with: .color(color))
+                }
             }
         }
     }

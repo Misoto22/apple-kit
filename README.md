@@ -48,7 +48,7 @@ Sources/
 │   └── Resources/         # Localizable.xcstrings (en, fr, ja, ko, zh-Hans, zh-Hant)
 ├── MisotoCharts/
 │   ├── Core/              # ChartScale, BarLayout, ChartPath, PolarMath, AxisLabelPlacement, ChartEntrance, ChartPalette, CartesianFrame
-│   ├── Charts/            # MisotoBarChart, MisotoLineChart, MisotoComboChart, MisotoSparkline, MisotoDonutChart, MisotoGauge,
+│   ├── Charts/            # MisotoBarChart, MisotoLineChart, MisotoComboChart, MisotoSparkline, MisotoDonutChart, MisotoGauge, MisotoRadialBarChart,
 │   │                      # MisotoRadarChart, MisotoHeatGrid, MisotoProportionStrip, MisotoRangeChart
 │   └── Resources/         # Localizable.xcstrings (en, fr, ja, ko, zh-Hans, zh-Hant)
 ├── MisotoGallery/         # Internal multi-brand gallery for visual review & snapshot tests (not exported as a product)
@@ -76,17 +76,17 @@ Minimum platforms: **iOS 26 / iPadOS 26 / macOS 26 / watchOS 26**.
 
 ## Charts (`MisotoCharts`)
 
-A chart family drawn by the kit itself (Decision 0007): bar (vertical, horizontal, grouped, stacked, percent), line and area, bar-plus-line, sparkline, donut and pie, gauge, radar, heat grid, proportion strip, and range. Every chart takes its colours and type from `Theme`, prints a scale or its values, reads a tap and a scrub on a callout line, carries an `AXChartDescriptor`, and draws its marks on `Motion.draw`:
+A chart family drawn by the kit itself (Decision 0007): bar (vertical, horizontal, grouped, stacked, percent), line and area with a selectable curvature, bar-plus-line, sparkline, donut and pie, gauge, radial bars, radar, heat grid, proportion strip, and range. Every chart takes its colours and type from `Theme`, prints a scale or its values, reads a tap and a scrub on a callout line, carries an `AXChartDescriptor`, and draws its marks on `Motion.draw`:
 
 ```swift
 MisotoBarChart(categories: days, series: [ChartSeries("Steps", values: steps)], showsValues: true, title: "Steps")
-MisotoLineChart(categories: months, series: [thisYear, lastYear], area: .gradient)
+MisotoLineChart(categories: months, series: [thisYear, lastYear], interpolation: .curved(0.6), area: .gradient)
 MisotoDonutChart(spending, centerLabel: "This month")
 
 // Series colours, once at the root (the default is derived from the theme):
 RootView().chartPalette(ChartPalette(series: brandSeriesColors))
 
-// Collapse the marks in place, or let them collapse as the chart leaves the layout:
+// Collapse the marks in place (Motion.slow), or let them collapse as the chart leaves the layout:
 chart.chartRevealed(isExpanded)
 if isExpanded { chart.transition(.chartMarks) }   // toggled inside withAnimation(Motion.draw)
 ```

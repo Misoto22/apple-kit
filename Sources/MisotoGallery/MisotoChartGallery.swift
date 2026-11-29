@@ -11,7 +11,10 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
     case barStacked
     case barPercent
     case barHorizontal
+    case barHorizontalStacked
+    case barNegative
     case line
+    case lineCurvature
     case lineStyles
     case area
     case areaStacked
@@ -19,6 +22,7 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
     case donut
     case pie
     case gauge
+    case radialBars
     case radar
     case heatCalendar
     case heatMatrix
@@ -35,7 +39,10 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
         case .barStacked: "Bar · stacked"
         case .barPercent: "Bar · percent, hatched"
         case .barHorizontal: "Bar · horizontal"
+        case .barHorizontalStacked: "Bar · horizontal, stacked"
+        case .barNegative: "Bar · above and below zero"
         case .line: "Line · multi-series"
+        case .lineCurvature: "Line · curvature"
         case .lineStyles: "Line · stepped, dashed, glowing"
         case .area: "Area · gradient"
         case .areaStacked: "Area · stacked"
@@ -43,6 +50,7 @@ public enum MisotoChartSample: String, CaseIterable, Identifiable, Sendable {
         case .donut: "Donut · centre figure"
         case .pie: "Pie"
         case .gauge: "Gauge · ring and semicircle"
+        case .radialBars: "Radial bars"
         case .radar: "Radar"
         case .heatCalendar: "Heat grid · calendar"
         case .heatMatrix: "Heat grid · matrix"
@@ -148,6 +156,26 @@ public struct MisotoChartCard: View {
                 format: .unit("days"),
                 title: "Days by city"
             )
+        case .barHorizontalStacked:
+            MisotoBarChart(
+                categories: ["Weekdays", "Saturday", "Sunday"],
+                series: [
+                    ChartSeries("Walk", values: data([164, 62, 55])),
+                    ChartSeries("Run", values: data([55, 40, 12])),
+                    ChartSeries("Ride", values: data([55, 35, 48])),
+                ],
+                orientation: .horizontal,
+                arrangement: .stacked,
+                format: .unit("min"),
+                title: "Active minutes by day"
+            )
+        case .barNegative:
+            MisotoBarChart(
+                categories: Array(Self.months.prefix(8)),
+                series: [ChartSeries("Net", values: data([11, 6, -4, 13, -9, 8, 17, -2]))],
+                showsValues: true,
+                title: "Net cash flow"
+            )
         case .line:
             MisotoLineChart(
                 categories: Self.months,
@@ -158,6 +186,20 @@ public struct MisotoChartCard: View {
                 includesZero: false,
                 title: "Resting heart rate"
             )
+        case .lineCurvature:
+            // One series at three bends: straight, soft, and the fully rounded default.
+            VStack(alignment: .leading, spacing: theme.spacing.md) {
+                ForEach([0, 0.5, 1], id: \.self) { bend in
+                    MisotoLineChart(
+                        categories: Self.week,
+                        series: [ChartSeries("Curvature \(bend.formatted())", values: data([12, 19, 14, 22, 16, 25, 21]))],
+                        interpolation: .curved(bend),
+                        showsPoints: true,
+                        height: 100,
+                        title: "Curvature \(bend.formatted())"
+                    )
+                }
+            }
         case .lineStyles:
             VStack(alignment: .leading, spacing: theme.spacing.md) {
                 MisotoLineChart(
@@ -249,6 +291,18 @@ public struct MisotoChartCard: View {
                     title: "Heart rate"
                 )
             }
+        case .radialBars:
+            MisotoRadialBarChart(
+                [
+                    ChartDatum("Move", data([82, 64, 45])[0]),
+                    ChartDatum("Exercise", data([82, 64, 45])[1]),
+                    ChartDatum("Stand", data([82, 64, 45])[2]),
+                ],
+                maximum: 100,
+                centerLabel: "Today",
+                format: ChartValueFormat { "\(Int($0.rounded()))%" },
+                title: "Activity rings"
+            )
         case .radar:
             MisotoRadarChart(
                 axes: ["Sleep", "Steps", "Focus", "Mood", "Diet", "Calm"],

@@ -7,12 +7,10 @@ import Testing
 
 @MainActor
 struct ChartSnapshotTests {
-    /// Every sample chart, settled, in light and dark on the kioku fixture, and in light on the other brands.
+    /// Every sample chart, settled, in light and dark on each of the four brand fixtures.
     @Test func everyChartMatchesItsSnapshot() throws {
         for (brandName, theme) in BrandThemeFixtures.allBrands {
-            let schemes: [(String, ColorScheme)] = brandName == BrandThemeFixtures.allBrands[0].name
-                ? [("light", .light), ("dark", .dark)]
-                : [("light", .light)]
+            let schemes: [(String, ColorScheme)] = [("light", .light), ("dark", .dark)]
             for (schemeName, scheme) in schemes {
                 for sample in MisotoChartSample.allCases {
                     let view = MisotoChartCard(sample)

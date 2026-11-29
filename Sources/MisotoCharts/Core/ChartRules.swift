@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Which axis labels a chart prints at its width, and where. The first and the last always print, so every axis
-/// keeps its labelled extremes; between them a label prints only when it clears its neighbours.
+/// keeps its labelled extremes; between them the labels are thinned to one even stride.
 enum AxisLabelPlacement {
     /// The least distance between two labels' centres.
     static let minimumSpacing: CGFloat = 28
@@ -28,24 +28,33 @@ enum AxisLabelPlacement {
         func origin(_ slot: Int) -> CGFloat {
             min(max(centres[slot] - widths[slot] / 2, 0), max(width - widths[slot], 0))
         }
-        var kept = [Placed(slot: 0, x: origin(0))]
         let last = centres.count - 1
-        guard last > 0 else { return kept }
-        let lastX = origin(last)
-        let lastFits = lastX >= kept[0].x + widths[0] + gap && centres[last] - centres[0] >= minimumSpacing
-        guard lastFits else { return kept }
-        for slot in 1..<last {
-            let previous = kept[kept.count - 1]
-            let x = origin(slot)
-            let clearOfPrevious = x >= previous.x + widths[previous.slot] + gap
-                && centres[slot] - centres[previous.slot] >= minimumSpacing
-            let clearOfLast = x + widths[slot] + gap <= lastX && centres[last] - centres[slot] >= minimumSpacing
-            if clearOfPrevious, clearOfLast {
-                kept.append(Placed(slot: slot, x: x))
-            }
+        let first = Placed(slot: 0, x: origin(0))
+        guard last > 0 else { return [first] }
+        func clears(_ before: Placed, _ slot: Int) -> Bool {
+            origin(slot) >= before.x + widths[before.slot] + gap && centres[slot] - centres[before.slot] >= minimumSpacing
         }
-        kept.append(Placed(slot: last, x: lastX))
-        return kept
+        // The smallest stride at which every label taken clears the one before it: an even rhythm, never a
+        // label dropped here and there.
+        for stride in 1...last {
+            var kept = [first]
+            var fits = true
+            var slot = stride
+            while slot < last {
+                guard clears(kept[kept.count - 1], slot) else {
+                    fits = false
+                    break
+                }
+                kept.append(Placed(slot: slot, x: origin(slot)))
+                slot += stride
+            }
+            guard fits else { continue }
+            // The last label always prints; a label it would run into gives way to it.
+            while kept.count > 1, !clears(kept[kept.count - 1], last) { kept.removeLast() }
+            guard clears(kept[kept.count - 1], last) else { return [first] }
+            return kept + [Placed(slot: last, x: origin(last))]
+        }
+        return [first]
     }
 }
 

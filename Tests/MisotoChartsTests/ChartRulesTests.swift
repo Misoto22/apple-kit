@@ -23,6 +23,16 @@ struct AxisLabelPlacementTests {
         }
     }
 
+    @Test func thinnedLabelsKeepOneEvenStride() {
+        // Twelve months where every other label fits: never Jan, Mar, Apr with Feb dropped alone.
+        let centres = (0..<12).map { CGFloat($0) * 300 / 11 }
+        let placed = AxisLabelPlacement.place(centres: centres, widths: Array(repeating: 24, count: 12), width: 300)
+        let slots = placed.map(\.slot)
+        #expect(slots.first == 0 && slots.last == 11)
+        let strides = Set(zip(slots.dropLast(), slots.dropLast().dropFirst()).map { $1 - $0 })
+        #expect(strides.count == 1)
+    }
+
     @Test func endLabelsAreHeldInsideTheWidth() {
         let placed = AxisLabelPlacement.place(centres: [0, 300], widths: [40, 40], width: 300)
         #expect(placed.map(\.x) == [0, 260])

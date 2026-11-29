@@ -86,10 +86,18 @@ public enum ChartFill: Sendable, Hashable {
 
 /// How a line runs between its points.
 public enum ChartInterpolation: Sendable, Hashable {
+    /// Straight from point to point.
     case linear
-    /// A monotone cubic: smooth, and never past a value the data does not reach.
-    case smooth
+    /// A curve through the points, rounded by `curvature` from 0 (straight) to 1 (fully rounded). It is a
+    /// monotone cubic at any curvature, so it never draws a value the data does not reach.
+    case curved(Double)
+    /// Level at each value, changing halfway between two points.
     case stepped
+
+    /// The fully rounded curve: the house default for a line.
+    public static let smooth = ChartInterpolation.curved(1)
+    /// A gentler bend, between a straight line and ``smooth``.
+    public static let soft = ChartInterpolation.curved(0.5)
 }
 
 /// How a line is stroked.

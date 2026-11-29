@@ -302,6 +302,8 @@ public struct MisotoComboChart: View {
 
 /// A trend in one line of text's height: the shape of a series beside its latest value, with its highest and
 /// lowest points marked. It has no axis, so what it prints is its scale; VoiceOver reads the extremes.
+///
+/// A tap or a scrub along the line reads any one point in place of the latest value.
 public struct MisotoSparkline: View {
     private let values: [Double]
     private let labels: [String]?
@@ -312,10 +314,14 @@ public struct MisotoSparkline: View {
     private let format: ChartValueFormat
     private let title: String?
 
+    @ChartSelectionState private var selected: Int?
     @Environment(\.misotoTheme) private var theme
     @Environment(\.chartPalette) private var palette
     @ReduceMotion private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 28
+
+    /// The line keeps a dot's radius clear of every edge, so its marked points are whole.
+    private static let inset = ChartMetrics.selectedDotRadius + 1
 
     /// - Parameters:
     ///   - labels: What each value is called, for VoiceOver; nil numbers them.
@@ -338,12 +344,20 @@ public struct MisotoSparkline: View {
         self.showsValue = showsValue
         self.format = format
         self.title = title
+        self._selected = ChartSelectionState(nil)
     }
+
+    private var current: Int? { ChartSelectionRules.valid(selected, count: values.count) }
 
     public var body: some View {
         let ink = ChartInk(theme: theme, palette: palette)
         let tint = ink.series(0, explicit: color)
         let names = labels ?? values.indices.map { "\($0 + 1)" }
+        // The printed figure: the point under the finger, named when the caller named it, or the latest value.
+        let shown = current ?? values.indices.last
+        let figure = shown.map { index in
+            current != nil && labels != nil ? ChartCallout.line(names[index], format(values[index])) : format(values[index])
+        }
         HStack(alignment: .center, spacing: theme.spacing.sm) {
             ChartEntrance { progress in
                 AnimatedValues([values]) { live in
@@ -356,21 +370,36 @@ public struct MisotoSparkline: View {
                             ink: ink,
                             interpolation: interpolation,
                             area: area,
-                            progress: progress
+                            progress: progress,
+                            selected: current
                         )
                     }
                 }
                 .chartDataAnimation([values], reduceMotion: reduceMotion)
             }
             .frame(height: height)
-            if showsValue, let last = values.last {
-                Text(verbatim: format(last))
+            .overlay {
+                GeometryReader { proxy in
+                    Color.clear.chartPointer { point, pointer in
+                        let hit = ChartSlots.edges.index(
+                            at: point.x - Self.inset,
+                            count: values.count,
+                            width: proxy.size.width - Self.inset * 2,
+                            clamped: true
+                        )
+                        selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                    }
+                }
+            }
+            if showsValue, let figure {
+                Text(verbatim: figure)
                     .font(theme.typography.callout.font.monospacedDigit().weight(.medium))
                     .foregroundStyle(theme.colors.ink)
-                    .numericRoll()
-                    .animation(Motion.unless(reduceMotion, Motion.snappy), value: last)
+                    .lineLimit(1)
+                    .transaction { $0.animation = nil }
             }
         }
+        .sensoryFeedback(.selection, trigger: current)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title ?? MisotoChartStrings.chart)
         .accessibilityValue(values.last.map { format($0) } ?? "")
@@ -387,11 +416,10 @@ public struct MisotoSparkline: View {
         ink: ChartInk,
         interpolation: ChartInterpolation,
         area: ChartFill?,
-        progress: CGFloat
+        progress: CGFloat,
+        selected: Int?
     ) {
         guard values.count > 1, progress > 0 else { return }
-        // The line keeps a dot's radius clear of every edge, so its marked extremes are whole.
-        let inset = ChartMetrics.dotRadius + 1
         let rect = CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
         let finite = values.filter(\.isFinite)
         let low = finite.min() ?? 0
@@ -414,13 +442,14 @@ public struct MisotoSparkline: View {
         // The extremes are rings, the latest value a full dot: the three points the printed figure is read against.
         let highIndex = values.firstIndex(of: high)
         let lowIndex = values.firstIndex(of: low)
-        for index in Set([highIndex, lowIndex].compactMap { $0 }) where index != values.count - 1 && high > low {
-            let dot = CartesianMarks.dot(points[index], radius: ChartMetrics.dotRadius)
-            revealed.fill(dot, with: .color(ink.theme.colors.paper))
-            revealed.stroke(dot, with: .color(tint), lineWidth: ChartMetrics.lineWidth * 0.75)
+        for index in Set([highIndex, lowIndex].compactMap { $0 }) where index != values.count - 1 && high > low && index != selected {
+            revealed.ring(at: points[index], radius: ChartMetrics.dotRadius, color: tint, lineWidth: ChartMetrics.lineWidth * 0.75)
         }
-        if let last = points.last {
+        if let last = points.last, selected != points.count - 1 {
             revealed.fill(CartesianMarks.dot(last, radius: ChartMetrics.dotRadius), with: .color(tint))
+        }
+        if let selected, points.indices.contains(selected) {
+            revealed.ring(at: points[selected], radius: ChartMetrics.selectedDotRadius, color: tint)
         }
     }
 }

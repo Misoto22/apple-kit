@@ -55,16 +55,30 @@ enum ChartPath {
                 path.addLine(to: CGPoint(x: middle, y: points[index].y))
                 path.addLine(to: points[index])
             }
-        case .smooth:
+        case .curved(let curvature):
+            let bend = CGFloat(min(max(curvature.isFinite ? curvature : 1, 0), 1))
+            guard bend > 0 else {
+                for point in points.dropFirst() { path.addLine(to: point) }
+                return
+            }
             let tangents = monotoneTangents(points)
             for index in 1..<points.count {
                 let from = points[index - 1]
                 let to = points[index]
                 let third = (to.x - from.x) / 3
+                // Each control point slides from where a straight segment would put it to where the monotone
+                // curve does: the bend is a share of the full curve, and stays inside it.
+                let chord = (to.y - from.y) / 3
                 path.addCurve(
                     to: to,
-                    control1: CGPoint(x: from.x + third, y: from.y + tangents[index - 1] * third),
-                    control2: CGPoint(x: to.x - third, y: to.y - tangents[index] * third)
+                    control1: CGPoint(
+                        x: from.x + third,
+                        y: from.y + chord + (tangents[index - 1] * third - chord) * bend
+                    ),
+                    control2: CGPoint(
+                        x: to.x - third,
+                        y: to.y - chord - (tangents[index] * third - chord) * bend
+                    )
                 )
             }
         }
@@ -178,7 +192,8 @@ enum PolarMath {
         } else {
             // A pie: the tip stands off the centre along the bisector by the same clearance.
             let middle = (angles.lowerBound + angles.upperBound) / 2
-            let reach = span >= .pi ? 0 : min(inset / max(sin(span / 2), 0.05), outerRadius / 2)
+            // Past a half turn the sides open away from each other, and the clearance itself is the reach.
+            let reach = span >= .pi ? inset : min(inset / max(sin(span / 2), 0.05), outerRadius / 2)
             path.move(to: point(centre: centre, radius: reach, angle: middle))
             path.addArc(
                 center: centre,
@@ -190,6 +205,32 @@ enum PolarMath {
         }
         path.closeSubpath()
         return path
+    }
+
+    /// The mid-radius of concentric ring `index`, the first outermost, each `thickness` wide with `gap` between.
+    static func ringRadius(_ index: Int, outer: CGFloat, thickness: CGFloat, gap: CGFloat) -> CGFloat {
+        outer - thickness / 2 - CGFloat(index) * (thickness + gap)
+    }
+
+    /// The thickness that fits `count` rings between `outer` and a hole of `hole` times it, `gap` apart.
+    static func ringThickness(count: Int, outer: CGFloat, hole: CGFloat, gap: CGFloat) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return max((outer * (1 - hole) - gap * CGFloat(count - 1)) / CGFloat(count), 1)
+    }
+
+    /// The concentric ring a point is on, a gap counting for the ring outside it; nil in the hole or beyond.
+    static func ringIndex(
+        at point: CGPoint,
+        centre: CGPoint,
+        outer: CGFloat,
+        thickness: CGFloat,
+        gap: CGFloat,
+        count: Int
+    ) -> Int? {
+        let depth = outer - hypot(point.x - centre.x, point.y - centre.y)
+        guard depth >= 0, thickness + gap > 0 else { return nil }
+        let index = Int(depth / (thickness + gap))
+        return index < count ? index : nil
     }
 
     /// The angle of radar axis `index` of `count`, the first at twelve o'clock.
