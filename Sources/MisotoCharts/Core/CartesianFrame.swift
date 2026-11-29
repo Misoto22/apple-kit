@@ -13,9 +13,14 @@ struct CartesianFrame<Plot: View>: View {
     let height: CGFloat
     /// Whether the plot prints values above its marks, which takes a line of headroom.
     var reservesValueRow = false
+    /// A second scale printed down the leading edge, ruled at the same heights as `scale`: a chart whose columns
+    /// and line read against different units states both.
+    var leadingScale: (scale: ChartScale, format: ChartValueFormat)?
+    /// The labels under the plot when they are not one per category: the hour boundaries under hourly columns.
+    var axis: CartesianAxis?
     let callout: String?
     let selected: Int?
-    let select: (Int?) -> Void
+    let select: (Int?, ChartPointer) -> Void
     /// The plot, handed the rect inside its own bounds that the scale spans.
     @ViewBuilder let plot: (CGRect) -> Plot
 
@@ -29,6 +34,8 @@ struct CartesianFrame<Plot: View>: View {
             slots: slots,
             height: height,
             reservesValueRow: reservesValueRow,
+            leadingScale: leadingScale,
+            axis: axis,
             callout: callout,
             selected: selected,
             select: select,
@@ -47,9 +54,11 @@ private struct CartesianBody<Plot: View>: View {
     let slots: ChartSlots
     let height: CGFloat
     let reservesValueRow: Bool
+    let leadingScale: (scale: ChartScale, format: ChartValueFormat)?
+    let axis: CartesianAxis?
     let callout: String?
     let selected: Int?
-    let select: (Int?) -> Void
+    let select: (Int?, ChartPointer) -> Void
     let readerTextSize: DynamicTypeSize
     let plot: (CGRect) -> Plot
 
@@ -66,6 +75,11 @@ private struct CartesianBody<Plot: View>: View {
         // The value ticks stand beside the plot alone: the two meet on the plot's top edge, whatever the height
         // of the callout above it.
         HStack(alignment: .plotTop, spacing: theme.spacing.sm) {
+            if let leadingScale {
+                ValueAxisLabels(scale: leadingScale.scale, format: leadingScale.format.axis, topInset: topInset, alignment: .trailing)
+                    .frame(height: height)
+                    .alignmentGuide(.plotTop) { $0[.top] }
+            }
             VStack(alignment: .leading, spacing: theme.spacing.xs) {
                 ChartCallout(text: callout, anchor: anchor)
                     .dynamicTypeSize(readerTextSize)
@@ -78,7 +92,9 @@ private struct CartesianBody<Plot: View>: View {
                     )
                     ZStack {
                         Canvas { context, _ in
-                            for tick in scale.ticks {
+                            // A plot with nothing in it has no scale to rule: the gridlines of an invented
+                            // 0-to-1 axis would say something was measured.
+                            for tick in scale.ticks where !categories.isEmpty {
                                 let y = scale.y(tick, in: rect)
                                 var line = Path()
                                 line.move(to: CGPoint(x: rect.minX, y: y))
@@ -87,7 +103,11 @@ private struct CartesianBody<Plot: View>: View {
                                 context.stroke(line, with: .color(isBase ? ink.baseline : ink.grid), lineWidth: ink.hairline)
                             }
                         }
-                        plot(rect)
+                        if categories.isEmpty {
+                            ChartEmptyLabel()
+                        } else {
+                            plot(rect)
+                        }
                     }
                     .chartPointer { point, pointer in
                         let hit = slots.index(
@@ -96,16 +116,22 @@ private struct CartesianBody<Plot: View>: View {
                             width: proxy.size.width,
                             clamped: pointer == .scrub
                         )
-                        select(ChartSelectionRules.after(pointer, hit: hit, current: selected))
+                        select(ChartSelectionRules.after(pointer, hit: hit, current: selected), pointer)
                     }
                 }
                 .frame(height: height)
                 .alignmentGuide(.plotTop) { $0[.top] }
-                CategoryAxisRow(labels: categories, slots: slots)
+                CategoryAxisRow(
+                    labels: axis?.labels ?? categories,
+                    slots: axis?.slots ?? slots,
+                    candidates: axis?.candidates
+                )
             }
-            ValueAxisLabels(scale: scale, format: tickFormat, topInset: topInset)
-                .frame(height: height)
-                .alignmentGuide(.plotTop) { $0[.top] }
+            if !categories.isEmpty {
+                ValueAxisLabels(scale: scale, format: tickFormat.axis, topInset: topInset)
+                    .frame(height: height)
+                    .alignmentGuide(.plotTop) { $0[.top] }
+            }
         }
     }
 }
@@ -124,27 +150,31 @@ private struct ValueAxisLabels: View {
     let scale: ChartScale
     let format: ChartValueFormat
     let topInset: CGFloat
+    /// The edge of the column the labels stand against: leading beside a trailing axis, trailing beside a
+    /// leading one, so every label is the same distance from the plot.
+    var alignment: Alignment = .leading
 
     @Environment(\.misotoTheme) private var theme
 
     var body: some View {
         let font = theme.typography.caption.font.monospacedDigit()
+        let labels = format.labels(for: scale.ticks)
         ZStack {
-            ForEach(scale.ticks, id: \.self) { tick in
-                Text(verbatim: format(tick)).font(font).hidden()
+            ForEach(labels.indices, id: \.self) { index in
+                Text(verbatim: labels[index]).font(font).hidden()
             }
         }
         .frame(maxHeight: .infinity)
         .overlay {
             GeometryReader { proxy in
                 let rect = CGRect(x: 0, y: topInset, width: proxy.size.width, height: max(proxy.size.height - topInset, 1))
-                ForEach(scale.ticks, id: \.self) { tick in
-                    Text(verbatim: format(tick))
+                ForEach(labels.indices, id: \.self) { index in
+                    Text(verbatim: labels[index])
                         .font(font)
                         .foregroundStyle(theme.colors.secondaryInk)
                         .fixedSize()
-                        .frame(width: proxy.size.width, alignment: .leading)
-                        .position(x: proxy.size.width / 2, y: scale.y(tick, in: rect))
+                        .frame(width: proxy.size.width, alignment: alignment)
+                        .position(x: proxy.size.width / 2, y: scale.y(scale.ticks[index], in: rect))
                 }
             }
         }
@@ -152,22 +182,43 @@ private struct ValueAxisLabels: View {
     }
 }
 
+/// Labels under a plot that are not one per category.
+struct CartesianAxis {
+    let labels: [String]
+    let slots: ChartSlots
+    /// The labels allowed to print; nil offers every one.
+    var candidates: [Int]?
+}
+
 /// A chart's category labels on one caption line under its plot, thinned to the width by
 /// ``AxisLabelPlacement``. The plot spans the same width, so the marks and their labels share one geometry.
+///
+/// A name too long for its share of the row is cut with an ellipsis rather than left to push its neighbours
+/// off the axis; the callout and VoiceOver still say it whole.
 struct CategoryAxisRow: View {
     let labels: [String]
     var slots: ChartSlots = .bands
+    /// The labels allowed to print, for an axis with a natural period (the quarter points of a day); nil offers
+    /// every one.
+    var candidates: [Int]?
 
     @Environment(\.misotoTheme) private var theme
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 16
+    /// The room a short word takes at the reader's text size: no label is cut to less.
+    @ScaledMetric(relativeTo: .caption) private var shortWord: CGFloat = 56
 
     var body: some View {
         let font = theme.typography.caption.font.monospacedDigit()
         let color = theme.colors.secondaryInk
         Canvas { context, size in
-            let texts = labels.map { context.resolve(Text(verbatim: $0).font(font).foregroundStyle(color)) }
+            let offered = (candidates ?? Array(labels.indices)).filter { labels.indices.contains($0) }
+            let limit = AxisLabelPlacement.longestLabel(width: size.width, count: offered.count, minimum: shortWord)
+            let fitted = offered.map { index in
+                AxisLabelPlacement.truncated(labels[index], to: limit) { context.measure($0, font: font).width }
+            }
+            let texts = fitted.map { context.resolve(Text(verbatim: $0).font(font).foregroundStyle(color)) }
             let widths = texts.map { $0.measure(in: size).width }
-            let centres = labels.indices.map { slots.centre($0, count: labels.count, width: size.width) }
+            let centres = offered.map { slots.centre($0, count: labels.count, width: size.width) }
             for placed in AxisLabelPlacement.place(centres: centres, widths: widths, width: size.width) {
                 context.draw(texts[placed.slot], at: CGPoint(x: placed.x, y: size.height / 2), anchor: .leading)
             }
@@ -175,6 +226,55 @@ struct CategoryAxisRow: View {
         .frame(height: height)
         .frame(maxWidth: .infinity)
         .accessibilityHidden(true)
+    }
+}
+
+/// Labelled positions under a plot that is not a run of categories: the hours under a day's lanes, the lowest
+/// and highest value under a strip of dots. Thinned like every other axis; a `mark` (today, the median) takes
+/// the place of any tick it would print over.
+struct TickAxisRow: View {
+    /// Each tick's place as a share of the row, and its label.
+    let ticks: [(fraction: CGFloat, label: String)]
+    var mark: (fraction: CGFloat, label: String)?
+
+    @Environment(\.misotoTheme) private var theme
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 16
+
+    var body: some View {
+        let font = theme.typography.caption.font.monospacedDigit()
+        Canvas { context, size in
+            var taken: ClosedRange<CGFloat>?
+            if let mark {
+                let width = context.measure(mark.label, font: font.weight(.medium)).width
+                let x = min(max(mark.fraction * size.width - width / 2, 0), max(size.width - width, 0))
+                context.label(mark.label, at: CGPoint(x: x, y: size.height / 2), anchor: .leading, font: font.weight(.medium), color: theme.colors.ink)
+                taken = (x - AxisLabelPlacement.gap)...(x + width + AxisLabelPlacement.gap)
+            }
+            let widths = ticks.map { context.measure($0.label, font: font).width }
+            let centres = ticks.map { $0.fraction * size.width }
+            for placed in AxisLabelPlacement.place(centres: centres, widths: widths, width: size.width) {
+                let span = placed.x...(placed.x + widths[placed.slot])
+                if let taken, span.overlaps(taken) { continue }
+                context.label(ticks[placed.slot].label, at: CGPoint(x: placed.x, y: size.height / 2), anchor: .leading, font: font, color: theme.colors.secondaryInk)
+            }
+        }
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What a plot says when it has nothing to draw: a quiet line where the marks would be, so an empty chart reads
+/// as "no data" rather than as a chart that failed to load.
+struct ChartEmptyLabel: View {
+    @Environment(\.misotoTheme) private var theme
+
+    var body: some View {
+        Text(verbatim: MisotoChartStrings.noData)
+            .font(theme.typography.caption.font)
+            .foregroundStyle(theme.colors.tertiaryInk)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(true)
     }
 }
 
@@ -226,6 +326,8 @@ enum CartesianMarks {
         let format: ChartValueFormat
         let font: Font
         let color: Color
+        /// The only categories that print a figure; nil prints every one that fits.
+        var only: Set<Int>?
     }
 
     /// Bars growing from the baseline, each category starting a little after the one before it.
@@ -240,7 +342,8 @@ enum CartesianMarks {
         radius: CGFloat,
         progress: CGFloat,
         selected: Int?,
-        labels: ValueLabels?
+        labels: ValueLabels?,
+        highlighted: Int? = nil
     ) {
         let marks = BarLayout.vertical(values: values, arrangement: arrangement, scale: scale, in: rect)
         let categories = values.map(\.count).max() ?? 0
@@ -260,7 +363,9 @@ enum CartesianMarks {
                 style: fill,
                 from: CGPoint(x: grown.midX, y: rises ? grown.minY : grown.maxY),
                 to: CGPoint(x: grown.midX, y: rises ? grown.maxY : grown.minY),
+                // One category set apart (the peak hour, the latest month): the rest stand a step back.
                 opacity: ChartSelectionRules.emphasis(mark.category, selected: selected)
+                    * (highlighted == nil || highlighted == mark.category ? 1 : ChartMetrics.secondTone)
             )
         }
         guard let labels, arrangement != .percent, progress > 0 else { return }
@@ -287,7 +392,12 @@ enum CartesianMarks {
         let high = printed.max { $0.value < $1.value }?.value
         let low = printed.min { $0.value < $1.value }?.value
         for (index, item) in printed.enumerated() {
-            if crowded, item.value != high, item.value != low, item.category != selected { continue }
+            if let only = labels.only {
+                // The named marks carry their figure until a finger asks about another; then the callout says it.
+                guard only.contains(item.category), selected == nil || selected == item.category else { continue }
+            } else if crowded, item.value != high, item.value != low, item.category != selected {
+                continue
+            }
             let local = CGFloat(ChartStagger.local(Double(progress), index: item.category, count: categories))
             let grown = BarLayout.grown(item.rect, fromY: zero, progress: local)
             // A bar hanging under zero carries its figure under it, unless that would leave the plot: then the
@@ -323,8 +433,19 @@ enum CartesianMarks {
         showsPoints: Bool,
         progress: CGFloat,
         selected: Int?,
-        ink: ChartInk
+        ink: ChartInk,
+        reference: Double? = nil,
+        extremes: ValueLabels? = nil,
+        provisionalLast: Bool = false
     ) {
+        if let reference, reference.isFinite {
+            // The line every point is read against: a mean, a target, a budget.
+            let y = scale.y(reference, in: rect)
+            var rule = Path()
+            rule.move(to: CGPoint(x: rect.minX, y: y))
+            rule.addLine(to: CGPoint(x: rect.maxX, y: y))
+            context.stroke(rule, with: .color(ink.baseline), style: StrokeStyle(lineWidth: ink.hairline * 2, dash: ChartMetrics.dash))
+        }
         guard progress > 0 else { return }
         // Stacked, each series stands on the sum of those before it.
         var tops: [[Double]] = []
@@ -368,18 +489,65 @@ enum CartesianMarks {
         }
         for index in points.indices {
             let color = colors[index % colors.count]
-            if points[index].count > 1 {
-                revealed.stroke(ChartPath.line(points[index], interpolation: interpolation), color: color, style: stroke)
+            // A last point still running (a month seventeen days old) is not a point of the trend: the line
+            // reaches it dashed and it is drawn hollow, so the trajectory does not end in a nose-dive.
+            let provisional = provisionalLast && points[index].count > 2
+            let settled = provisional ? Array(points[index].dropLast()) : points[index]
+            if settled.count > 1 {
+                revealed.stroke(ChartPath.line(settled, interpolation: interpolation), color: color, style: stroke)
+            }
+            if provisional, let last = points[index].last, let before = settled.last {
+                var tail = Path()
+                tail.move(to: before)
+                tail.addLine(to: last)
+                revealed.stroke(tail, color: color, style: .dashed)
+                if selected != points[index].count - 1 {
+                    revealed.ring(at: last, radius: ChartMetrics.dotRadius, color: color, lineWidth: ChartMetrics.lineWidth * 0.75)
+                }
             }
             if showsPoints || points[index].count == 1 {
-                for point in points[index] {
+                for point in settled {
                     revealed.fill(dot(point, radius: ChartMetrics.dotRadius), with: .color(color))
+                }
+            }
+            if let extremes, index == 0, selected == nil, values.indices.contains(0) {
+                // The highest and the lowest settled point carry their values: a line with a shape and no
+                // figure on it leaves the reader the axis alone to judge by.
+                let measured = values[0].indices.dropLast(provisional ? 1 : 0).filter { values[0][$0].isFinite }
+                if let high = measured.max(by: { values[0][$0] < values[0][$1] }),
+                   let low = measured.min(by: { values[0][$0] < values[0][$1] }),
+                   values[0][high] > values[0][low] {
+                    figure(revealed, extremes.format(values[0][high]), at: points[0][high], above: true, in: rect, labels: extremes)
+                    figure(revealed, extremes.format(values[0][low]), at: points[0][low], above: false, in: rect, labels: extremes)
                 }
             }
             if let selected, points[index].indices.contains(selected) {
                 let point = points[index][selected]
                 revealed.ring(at: point, radius: ChartMetrics.selectedDotRadius, color: color)
             }
+        }
+    }
+
+    /// A reading's figure beside its point: above a high, below a low, and held inside the plot's edges. A low
+    /// on the plot's floor has no room beneath it, so its figure stands beside the point instead.
+    static func figure(_ context: GraphicsContext, _ text: String, at point: CGPoint, above: Bool, in rect: CGRect, labels: ValueLabels) {
+        let size = context.measure(text, font: labels.font)
+        context.fill(dot(point, radius: ChartMetrics.dotRadius * 0.75), with: .color(labels.color))
+        let gap = ChartMetrics.dotRadius + 2
+        if above || point.y + gap + size.height <= rect.maxY {
+            let x = min(max(point.x, rect.minX + size.width / 2), rect.maxX - size.width / 2)
+            // A figure over the plot's highest point stays whole: it stops at the canvas's top edge.
+            let y = above ? max(point.y - gap, size.height) : point.y + gap
+            context.label(text, at: CGPoint(x: x, y: y), anchor: above ? .bottom : .top, font: labels.font, color: labels.color)
+        } else {
+            let leads = point.x + gap + size.width <= rect.maxX
+            context.label(
+                text,
+                at: CGPoint(x: point.x + (leads ? gap : -gap), y: min(point.y, rect.maxY - size.height / 2)),
+                anchor: leads ? .leading : .trailing,
+                font: labels.font,
+                color: labels.color
+            )
         }
     }
 

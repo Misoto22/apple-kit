@@ -18,6 +18,7 @@ public struct MisotoGalleryView: View {
     @State private var chartsRevealed = true
     @State private var chartsAlternate = false
     @State private var chartInLayout = true
+    @State private var alternateIsAnotherSeries = false
 
     public init() {}
 
@@ -41,6 +42,8 @@ public struct MisotoGalleryView: View {
                     }
                     MisotoChartShowcase(alternate: chartsAlternate)
                         .chartRevealed(chartsRevealed)
+                        // Named as another series, the alternate data arrives afresh instead of being moved to.
+                        .chartIdentity(alternateIsAnotherSeries ? chartsAlternate : false)
                 }
                 .padding(16)
                 .readableWidth()
@@ -55,7 +58,8 @@ public struct MisotoGalleryView: View {
         .environment(\.forcesReduceTransparency, forceReduceTransparency)
     }
 
-    /// The switches that exercise the charts' motion: collapse in place, move to other data, leave the layout.
+    /// The switches that exercise the charts' motion: collapse in place, move to other data (or, named as another
+    /// series, arrive afresh with it), leave the layout.
     private var chartControlsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Charts")
@@ -63,6 +67,7 @@ public struct MisotoGalleryView: View {
                 .foregroundStyle(activeBrand.theme.colors.ink)
             Toggle("Reveal Marks", isOn: $chartsRevealed).toggleStyle(.misoto)
             Toggle("Alternate Data", isOn: $chartsAlternate).toggleStyle(.misoto)
+            Toggle("Alternate Is Another Series", isOn: $alternateIsAnotherSeries).toggleStyle(.misoto)
             Toggle("First Chart In Layout", isOn: Binding(
                 get: { chartInLayout },
                 set: { shown in

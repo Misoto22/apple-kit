@@ -102,7 +102,7 @@ public struct MisotoDonutChart: View {
                     outer: pointer == .scrub ? .infinity : outer,
                     slices: PolarMath.slices(values)
                 )
-                selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                _selected.set(ChartSelectionRules.after(pointer, hit: hit, current: current), by: pointer)
             }
             if showsLegend {
                 ChartLegend(
@@ -114,7 +114,7 @@ public struct MisotoDonutChart: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
             reading: current.map(reading),
@@ -459,7 +459,7 @@ public struct MisotoRadialBarChart: View {
                     gap: Self.gap,
                     count: data.count
                 )
-                selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                _selected.set(ChartSelectionRules.after(pointer, hit: hit, current: current), by: pointer)
             }
             ChartLegend(
                 items: data.indices.map { .init(id: $0, name: data[$0].label, color: colors[$0], value: format(values[$0])) },
@@ -467,7 +467,7 @@ public struct MisotoRadialBarChart: View {
             )
         }
         .frame(maxWidth: .infinity)
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .chartAccessibility(
             ChartDescription(title: title, categories: data.map(\.label), values: values, format: format),
             reading: current.map(reading),
@@ -581,7 +581,7 @@ public struct MisotoRadarChart: View {
                     Color.clear.chartPointer { point, pointer in
                         let centre = CGPoint(x: proxy.size.width / 2, y: proxy.size.height / 2)
                         let hit = PolarMath.spokeIndex(at: point, centre: centre, count: axes.count)
-                        selected = ChartSelectionRules.after(pointer, hit: hit, current: current)
+                        _selected.set(ChartSelectionRules.after(pointer, hit: hit, current: current), by: pointer)
                     }
                 }
             }
@@ -589,7 +589,7 @@ public struct MisotoRadarChart: View {
                 ChartLegend(items: series.indices.map { .init(id: $0, name: series[$0].name, color: colors[$0]) })
             }
         }
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,

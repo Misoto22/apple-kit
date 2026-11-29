@@ -30,4 +30,22 @@ struct ChartSnapshotTests {
             }
         }
     }
+
+    /// The charts whose labels share the geometry, at the largest text size: the labels inside the plot stop at
+    /// their ceiling and nothing overprints.
+    @Test func chartsHoldTogetherAtAnAccessibilityTextSize() throws {
+        let theme = try #require(BrandThemeFixtures.allBrands.first?.theme)
+        let samples: [MisotoChartSample] = [.share, .spanDay, .heatYears, .rangeBand, .hourDial, .dotStrip, .dumbbell, .barValues]
+        for sample in samples {
+            let view = MisotoChartCard(sample)
+                .padding(16)
+                .frame(width: 375)
+                .background(theme.colors.paper)
+                .misotoTheme(theme)
+                .chartEntranceDisabled()
+                .environment(\.colorScheme, .light)
+                .environment(\.dynamicTypeSize, .accessibility3)
+            try SnapshotVerifier.assertSnapshot(of: view, named: "largetext-\(sample.rawValue)", maxDiffRatio: 0.0075)
+        }
+    }
 }

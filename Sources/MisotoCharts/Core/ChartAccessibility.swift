@@ -18,6 +18,34 @@ public enum MisotoChartStrings {
         String(localized: "chart_value", defaultValue: "Value", bundle: .module)
     }
 
+    public static var noData: String {
+        String(localized: "chart_no_data", defaultValue: "No data", bundle: .module)
+    }
+
+    public static var noReading: String {
+        String(localized: "chart_no_reading", defaultValue: "No reading", bundle: .module)
+    }
+
+    public static var average: String {
+        String(localized: "chart_average", defaultValue: "Average", bundle: .module)
+    }
+
+    public static var median: String {
+        String(localized: "chart_median", defaultValue: "Median", bundle: .module)
+    }
+
+    public static var today: String {
+        String(localized: "chart_today", defaultValue: "Today", bundle: .module)
+    }
+
+    public static var previous: String {
+        String(localized: "chart_previous", defaultValue: "Previous", bundle: .module)
+    }
+
+    public static var next: String {
+        String(localized: "chart_next", defaultValue: "Next", bundle: .module)
+    }
+
     public static func extremes(highest: String, highestValue: String, lowest: String, lowestValue: String) -> String {
         String(
             localized: "chart_extremes",

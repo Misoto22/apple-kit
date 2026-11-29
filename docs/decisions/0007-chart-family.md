@@ -57,6 +57,8 @@ Not taken from EvilCharts, with reasons: **sankey** (no app has flow data); **an
 
 ### 5. Stays app-specific
 
+*Amended by Decision 0008: `HourDial` and `DeviationColumns` now have kit counterparts.*
+
 `kioku`'s `HourDial` (a 24-hour day with a night span), `MonthStrip` (twelve named months), `DeviationColumns` (columns about a mean line), `CountColumns`' emphasis rules and `BarChart`'s under-eight-slots fallback to `RankRow`s are editorial decisions about that app's data, not chart types; they stay in `kioku-ios` and may be rebuilt over `MisotoCharts` geometry later. Page composition (which chart a page uses, its title row, its rows beneath) stays in each app.
 
 ## Consequences

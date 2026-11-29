@@ -272,7 +272,10 @@ struct ChartLocalizationTests {
             .appendingPathComponent("Sources/MisotoCharts/Resources/Localizable.xcstrings")
         let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: catalogURL)) as? [String: Any])
         let strings = try #require(json["strings"] as? [String: Any])
-        #expect(Set(strings.keys) == ["chart", "chart_category", "chart_extremes", "chart_value"])
+        #expect(Set(strings.keys) == [
+            "chart", "chart_average", "chart_category", "chart_extremes", "chart_median", "chart_next", "chart_no_data",
+            "chart_no_reading", "chart_previous", "chart_today", "chart_value",
+        ])
         for (key, entryAny) in strings {
             let entry = try #require(entryAny as? [String: Any], "Missing entry for \(key)")
             let localizations = try #require(entry["localizations"] as? [String: Any], "Missing localizations for \(key)")
@@ -288,6 +291,12 @@ struct ChartLocalizationTests {
         #expect(!MisotoChartStrings.chart.isEmpty)
         #expect(!MisotoChartStrings.category.isEmpty)
         #expect(!MisotoChartStrings.value.isEmpty)
+        let words = [
+            MisotoChartStrings.noData, MisotoChartStrings.noReading, MisotoChartStrings.average, MisotoChartStrings.median,
+            MisotoChartStrings.today, MisotoChartStrings.previous, MisotoChartStrings.next,
+        ]
+        #expect(words.allSatisfy { !$0.isEmpty })
+        #expect(Set(words).count == words.count)
         let line = MisotoChartStrings.extremes(highest: "Mar", highestValue: "9", lowest: "Jan", lowestValue: "1")
         for part in ["Mar", "9", "Jan", "1"] {
             #expect(line.contains(part))

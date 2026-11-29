@@ -11,7 +11,8 @@
 // - MisotoLayout:     Shared layout primitives (FlowLayout, EqualWidthRow, readableWidth, 44 pt hit target).
 // - MisotoBehavior:   Liquid Glass & paper surface material, sheets, privacy cover, appearance window, scene readers, tab fade.
 // - MisotoComponents: Shared SwiftUI components with closed named variants and 6-language localized strings.
-// - MisotoCharts:     The chart family: bar, line/area, sparkline, donut, gauge, radial bars, radar, heat grid, strip, range, combo.
+// - MisotoCharts:     The chart family: bar, line/area, sparkline, donut, gauge, radial bars, radar, heat grid, strip, range, combo,
+//                     range band, dumbbell, share, hour columns, hour dial, deviation, dot strip, spans.
 // - MisotoTesting:    Test doubles and multi-brand Theme fixtures.
 // - MisotoGallery:    Internal multi-brand component gallery for snapshot matrix verification (not shipped as a product).
 //

@@ -76,6 +76,9 @@ private struct ChartPointerModifier: ViewModifier {
 @propertyWrapper
 struct ChartSelectionState: DynamicProperty {
     @State private var local: Int?
+    /// How many taps have changed the selection: what the selection haptic fires on. A scrub moves the selection
+    /// continuously and stays silent (`docs/haptics.md`, rule 1).
+    @State private(set) var taps = 0
     private let external: Binding<Int?>?
 
     init(_ external: Binding<Int?>?) {
@@ -92,6 +95,14 @@ struct ChartSelectionState: DynamicProperty {
                 if let external { external.wrappedValue = newValue } else { local = newValue }
             }
         }
+    }
+}
+
+extension ChartSelectionState {
+    /// Sets the selection as a finger did: a tap that changes it is felt, a scrub is not.
+    func set(_ value: Int?, by pointer: ChartPointer) {
+        if pointer == .tap, value != wrappedValue { taps += 1 }
+        wrappedValue = value
     }
 }
 

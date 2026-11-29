@@ -21,6 +21,7 @@ public struct MisotoBarChart: View {
     private let arrangement: ChartBarArrangement
     private let fill: ChartFill
     private let showsValues: Bool
+    private let highlighted: Int?
     private let format: ChartValueFormat
     private let height: CGFloat
     private let title: String?
@@ -34,6 +35,8 @@ public struct MisotoBarChart: View {
     ///   - categories: The names along the axis, in order.
     ///   - series: One or more runs of values, each one value per category.
     ///   - showsValues: Prints each bar's value on its end (vertical); horizontal rows always print theirs.
+    ///   - highlighted: One category drawn in full ink while the rest stand a step back: the latest period, the
+    ///     busiest day.
     ///   - height: The plot's height for vertical bars; horizontal rows take the height their rows need.
     ///   - title: What VoiceOver calls the chart. It is spoken, not drawn.
     ///   - selection: The selected category, when the caller wants to read or drive it.
@@ -44,6 +47,7 @@ public struct MisotoBarChart: View {
         arrangement: ChartBarArrangement = .grouped,
         fill: ChartFill = .solid,
         showsValues: Bool = false,
+        highlighted: Int? = nil,
         format: ChartValueFormat = .number,
         height: CGFloat = 180,
         title: String? = nil,
@@ -55,6 +59,7 @@ public struct MisotoBarChart: View {
         self.arrangement = arrangement
         self.fill = fill
         self.showsValues = showsValues
+        self.highlighted = highlighted
         self.format = format
         self.height = height
         self.title = title
@@ -67,6 +72,7 @@ public struct MisotoBarChart: View {
         orientation: Orientation = .vertical,
         fill: ChartFill = .solid,
         showsValues: Bool = false,
+        highlighted: Int? = nil,
         format: ChartValueFormat = .number,
         height: CGFloat = 180,
         title: String? = nil,
@@ -78,6 +84,7 @@ public struct MisotoBarChart: View {
             orientation: orientation,
             fill: fill,
             showsValues: showsValues,
+            highlighted: highlighted,
             format: format,
             height: height,
             title: title,
@@ -119,11 +126,14 @@ public struct MisotoBarChart: View {
                     vertical(ink: ink, colors: colors, progress: progress)
                 case .horizontal:
                     VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                        if categories.isEmpty {
+                            ChartEmptyLabel().frame(height: ChartMetrics.trackHeight * 6)
+                        }
                         // A row prints one figure; with several series the parts are read here, on the selected row.
                         if series.count > 1 {
                             ChartCallout(text: current.map(reading), anchor: 0)
                         }
-                        AnimatedValues(values) { live in
+                        AnimatedValues(values, scale: scale) { live in
                             HorizontalBars(
                                 categories: categories,
                                 series: series,
@@ -134,7 +144,7 @@ public struct MisotoBarChart: View {
                                 format: format,
                                 progress: progress,
                                 selected: current,
-                                select: { selected = ChartSelectionRules.afterTap($0, current: current) }
+                                select: { _selected.set(ChartSelectionRules.afterTap($0, current: current), by: .tap) }
                             )
                         }
                         .chartDataAnimation(values, reduceMotion: reduceMotion)
@@ -145,7 +155,7 @@ public struct MisotoBarChart: View {
                 ChartLegend(items: series.indices.map { .init(id: $0, name: series[$0].name, color: colors[$0]) })
             }
         }
-        .sensoryFeedback(.selection, trigger: current)
+        .sensoryFeedback(.selection, trigger: _selected.taps)
         .chartAccessibility(
             ChartDescription(
                 title: title,
@@ -171,9 +181,9 @@ public struct MisotoBarChart: View {
             reservesValueRow: showsValues && arrangement != .percent,
             callout: current.map(reading),
             selected: current,
-            select: { selected = $0 }
+            select: { _selected.set($0, by: $1) }
         ) { rect in
-            AnimatedValues(values) { live in
+            AnimatedValues(values, scale: scale) { live in
                 Canvas { context, _ in
                     CartesianMarks.bars(
                         context,
@@ -186,7 +196,8 @@ public struct MisotoBarChart: View {
                         radius: theme.radii.small / 2,
                         progress: progress,
                         selected: current,
-                        labels: showsValues ? .init(format: format, font: ink.valueFont, color: ink.value) : nil
+                        labels: showsValues ? .init(format: format, font: ink.valueFont, color: ink.value) : nil,
+                        highlighted: highlighted
                     )
                 }
             }
