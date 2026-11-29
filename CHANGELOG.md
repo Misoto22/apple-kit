@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/Misoto22/apple-kit/compare/v0.3.2...v0.4.0) (2026-11-29)
+
+
+### Features
+
+* **charts:** add span, dot strip, range band, share, hour, deviation and dumbbell charts ([#21](https://github.com/Misoto22/apple-kit/issues/21)) ([23c9ac8](https://github.com/Misoto22/apple-kit/commit/23c9ac82ca21a24953597462e1254ba21d416d06))
+* **charts:** add the MisotoCharts chart family ([#19](https://github.com/Misoto22/apple-kit/issues/19)) ([52cc978](https://github.com/Misoto22/apple-kit/commit/52cc978f56a009a347d65fc041526b4037ecd315))
+
 ## [0.3.2](https://github.com/Misoto22/apple-kit/compare/v0.3.1...v0.3.2) (2026-11-28)
 
 
