@@ -34,7 +34,7 @@ Sources/
 ├── MisotoFoundation/      # Keychain, RetryAfter, RateLimitRetry, Base64URL, AppleLanguages, ImageDownsampler
 ├── MisotoTheme/           # ColorPair, FontRole, ShadowToken, modular Theme (.misotoTheme(_:))
 ├── MisotoMotion/          # Generated motion SSOT (CubicBezier, StandardEasing), Motion tokens, @ReduceMotion
-├── MisotoLayout/          # FlowLayout, EqualWidthRow, CardGrid, .readableWidth(), HitArea / .hitTargetOutset()
+├── MisotoLayout/          # FlowLayout, EqualWidthRow, CardGrid, .readableWidth(), .hitTargetOutset() (lays out 44 pt), HitArea / .hitShapeOutset()
 ├── MisotoBehavior/
 │   ├── Glass/             # SurfaceMaterial, .surfaceMaterialSheet, GlassInkStyle, GlassFill, .glassSurface
 │   ├── Navigation/        # TabSwitchFade (.fadingTabSwitches())

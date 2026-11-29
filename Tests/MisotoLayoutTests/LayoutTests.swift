@@ -62,11 +62,43 @@ struct LayoutTests {
         #expect(large == CGRect(x: 0, y: 0, width: 60, height: 48))
     }
 
+    /// Pins the 0.3.x contract: the target's room is laid out, so a 12 pt view takes 44 × 44 pt.
     @MainActor
-    @Test func hitTargetOutsetPreservesVisualLayoutSize() {
+    @Test func hitTargetOutsetLaysOutTheMinimumTarget() {
+        let outset = ImageRenderer(content: Color.red.frame(width: 12, height: 12).hitTargetOutset())
+        outset.scale = 1.0
+        #expect(outset.cgImage?.width == 44)
+        #expect(outset.cgImage?.height == 44)
+
+        let custom = ImageRenderer(content: Color.red.frame(width: 12, height: 12).hitTargetOutset(minSize: 30))
+        custom.scale = 1.0
+        #expect(custom.cgImage?.width == 30)
+        #expect(custom.cgImage?.height == 30)
+
+        // A view already larger than the target keeps its own size on that axis.
+        let wide = ImageRenderer(content: Color.red.frame(width: 80, height: 12).hitTargetOutset())
+        wide.scale = 1.0
+        #expect(wide.cgImage?.width == 80)
+        #expect(wide.cgImage?.height == 44)
+    }
+
+    /// Two targets side by side each take their room: 88 pt across, not 24.
+    @MainActor
+    @Test func hitTargetOutsetKeepsNeighbouringTargetsApart() {
+        let row = ImageRenderer(content: HStack(spacing: 0) {
+            Color.red.frame(width: 12, height: 12).hitTargetOutset()
+            Color.blue.frame(width: 12, height: 12).hitTargetOutset()
+        })
+        row.scale = 1.0
+        #expect(row.cgImage?.width == 88)
+        #expect(row.cgImage?.height == 44)
+    }
+
+    @MainActor
+    @Test func hitShapeOutsetPreservesVisualLayoutSize() {
         let plain = ImageRenderer(content: Color.red.frame(width: 12, height: 12))
         plain.scale = 1.0
-        let outset = ImageRenderer(content: Color.red.frame(width: 12, height: 12).hitTargetOutset())
+        let outset = ImageRenderer(content: Color.red.frame(width: 12, height: 12).hitShapeOutset())
         outset.scale = 1.0
 
         #expect(plain.cgImage?.width == 12)

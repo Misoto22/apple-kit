@@ -226,7 +226,7 @@ struct DayHeatBoard: View {
                 .font(theme.typography.caption.font.weight(.semibold))
                 .foregroundStyle(enabled ? theme.colors.ink : theme.colors.tertiaryInk)
                 .frame(width: swatch * 2, height: swatch * 2)
-                .hitTargetOutset()
+                .hitShapeOutset()
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
