@@ -22,6 +22,11 @@
       "$type": "duration",
       "$value": { "value": 300, "unit": "ms" }
     },
+    "drawDuration": {
+      "$type": "duration",
+      "$value": { "value": 600, "unit": "ms" },
+      "$description": "A mark drawing itself: a chart's bars growing, its line drawing on, its arc sweeping"
+    },
     "breathDuration": {
       "$type": "duration",
       "$value": { "value": 800, "unit": "ms" }

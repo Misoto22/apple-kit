@@ -98,6 +98,7 @@ public enum Motion {
     public static let fast: TimeInterval = GeneratedMotionTokens.fast
     public static let medium: TimeInterval = GeneratedMotionTokens.medium
     public static let slowDuration: TimeInterval = GeneratedMotionTokens.slowDuration
+    public static let drawDuration: TimeInterval = GeneratedMotionTokens.drawDuration
     public static let breathDuration: TimeInterval = GeneratedMotionTokens.breathDuration
     public static let spinDuration: TimeInterval = GeneratedMotionTokens.spinDuration
     public static let spinEnsoDuration: TimeInterval = GeneratedMotionTokens.spinEnsoDuration
@@ -120,6 +121,8 @@ public enum Motion {
     public static let snappy = Animation.snappy(duration: slowDuration)
     /// Signature arrivals without overshoot.
     public static let emphasized = emphasizedCurve.animation(duration: slowDuration)
+    /// A mark drawing itself: a chart's bars growing from the baseline, its line drawing on, its arc sweeping.
+    public static let draw = emphasizedCurve.animation(duration: drawDuration)
     /// Single cycle of a loading placeholder's breath.
     public static let breath = standardCurve.animation(duration: breathDuration)
     /// Continuous linear rotation cycle for standard activity arcs.

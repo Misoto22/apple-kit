@@ -5,6 +5,7 @@
   --misoto-motion-duration-quick: 150ms;
   --misoto-motion-duration-standard: 200ms;
   --misoto-motion-duration-slow: 300ms;
+  --misoto-motion-duration-draw: 600ms;
   --misoto-motion-duration-breath: 800ms;
   --misoto-motion-duration-spin: 850ms;
   --misoto-motion-duration-spin-enso: 1100ms;
