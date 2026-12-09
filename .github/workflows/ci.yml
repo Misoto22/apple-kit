@@ -48,7 +48,7 @@ jobs:
             SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
       - name: Build Extension-safe products (APPLICATION_EXTENSION_API_ONLY=YES)
         run: |
-          for scheme in MisotoFoundation MisotoTheme MisotoMotion MisotoLayout MisotoBehavior MisotoComponents MisotoCharts; do
+          for scheme in MisotoFoundation MisotoTheme MisotoMotion MisotoLayout MisotoBehavior MisotoComponents MisotoCharts MisotoWeather; do
             xcodebuild build -scheme "$scheme" \
               -destination 'generic/platform=iOS Simulator' \
               APPLICATION_EXTENSION_API_ONLY=YES \
@@ -56,7 +56,7 @@ jobs:
           done
       - name: Build watchOS-compatible products, warnings as errors
         run: |
-          for scheme in MisotoFoundation MisotoTheme MisotoMotion MisotoLayout; do
+          for scheme in MisotoFoundation MisotoTheme MisotoMotion MisotoLayout MisotoWeather; do
             xcodebuild build -scheme "$scheme" \
               -destination 'generic/platform=watchOS Simulator' \
               SWIFT_TREAT_WARNINGS_AS_ERRORS=YES

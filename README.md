@@ -22,10 +22,10 @@ Toggle("Setting", isOn: $enabled).toggleStyle(.misoto)
 
 | App / Package | Repo | Linked products |
 | --- | --- | --- |
-| `kioku-ios` | `Misoto22/kioku-ios` | `MisotoFoundation`, `MisotoTheme`, `MisotoMotion`, `MisotoLayout`, `MisotoBehavior`, `MisotoComponents`, `MisotoTesting` |
+| `kioku-ios` | `Misoto22/kioku-ios` | `MisotoFoundation`, `MisotoTheme`, `MisotoMotion`, `MisotoLayout`, `MisotoBehavior`, `MisotoComponents`, `MisotoTesting` (`MisotoWeather` to adopt) |
 | `revala-ios` | `revala-app/revala-ios` | `MisotoFoundation`, `MisotoTheme`, `MisotoMotion`, `MisotoLayout`, `MisotoBehavior`, `MisotoComponents` |
 | `kura-ios` | `kura-casa/kura-ios` | `MisotoFoundation`, `MisotoTheme`, `MisotoMotion`, `MisotoLayout`, `MisotoBehavior`, `MisotoComponents`, `MisotoTesting` |
-| `jade` | `jade-the-cat/jade` (`JadeKit`) | `MisotoFoundation`, `MisotoTheme`, `MisotoMotion`, `MisotoLayout`, `MisotoBehavior`, `MisotoComponents`, `MisotoTesting` |
+| `jade` | `jade-the-cat/jade` (`JadeKit`) | `MisotoFoundation`, `MisotoTheme`, `MisotoMotion`, `MisotoLayout`, `MisotoBehavior`, `MisotoComponents`, `MisotoTesting` (`MisotoWeather` to adopt) |
 
 ## Directory Structure
 
@@ -53,6 +53,9 @@ Sources/
 │   │                      # MisotoRadarChart, MisotoHeatGrid, MisotoProportionStrip, MisotoRangeChart, MisotoSpanChart, MisotoDotStrip,
 │   │                      # MisotoRangeBand, MisotoShareChart, MisotoHourColumns, MisotoHourDial, MisotoDeviationChart, MisotoDumbbellChart
 │   └── Resources/         # Localizable.xcstrings (en, fr, ja, ko, zh-Hans, zh-Hant)
+├── MisotoWeather/         # WeatherFamily, WeatherFrameCatalog, WeatherReading, WeatherCredit, WeatherProvider, WeatherKitProvider,
+│                          # DeviceLocator, WeatherCachePolicy, WeatherStore, TabIconPlayback, WeatherTabIcon, LowPowerMode,
+│                          # Season/Hemisphere, DayPart
 ├── MisotoGallery/         # Internal multi-brand gallery for visual review & snapshot tests (not exported as a product)
 └── MisotoTesting/         # RecordingKeychain, BrandThemeFixtures
 
@@ -75,6 +78,7 @@ Minimum platforms: **iOS 26 / iPadOS 26 / macOS 26 / watchOS 26**.
 - `MisotoBehavior`: iOS, iPadOS, macOS (`UIWindow`/`UIApplication` APIs marked `#if os(iOS)` and `@available(iOSApplicationExtension, unavailable)`).
 - `MisotoComponents`: iOS, iPadOS, macOS.
 - `MisotoCharts`: iOS, iPadOS, macOS, and Extension-safe.
+- `MisotoWeather`: iOS, iPadOS, macOS, watchOS, and Extension-safe. The app needs the WeatherKit capability.
 
 ## Charts (`MisotoCharts`)
 
@@ -115,6 +119,33 @@ ownPlot.chartEntrance(.wipe, id: series)           // or .chartEntrance($progres
 ```
 
 Decision 0009 lists every option the first adopter needed, with the call an app writes for each (its "Migration map").
+
+## Weather (`MisotoWeather`)
+
+The sky over the device, for an app that wears it (Decision 0010): WeatherKit's conditions folded into ten families
+(day and night), a reading without coordinates, a store that refreshes only when the app comes to the front, and a tab
+icon that plays its four frames twice and rests. The kit never draws a glyph: each app keeps its own frames in its asset
+catalog as `<prefix>/<family>-<1…4>-<outline|filled>` and names the prefix.
+
+```swift
+// Once, with the app's own location grant (from its Core Location delegate) and defaults key prefix:
+let grant: @MainActor () -> WeatherLocationGrant = { locationModel.weatherGrant }
+let weather = WeatherStore(
+    provider: WeatherKitProvider(locator: DeviceLocator(grant: grant)),
+    defaults: .standard, keyPrefix: "app.weather", grant: grant
+)
+// On scenePhase == .active:     await weather.sceneBecameActive()
+// When Core Location answers:   await weather.locationGrantChanged()
+
+// The tab's icon: two loops at 175 ms on becoming active, a new sky or selection; still under Reduce Motion
+// and in Low Power Mode; the plain sun without weather.
+WeatherTabIcon(family: weather.family, selected: tab == .today, activations: weather.activations,
+               frames: WeatherFrameCatalog(prefix: "Weather"))
+
+// Season and part of the day, by the local clock:
+Season(date: .now, hemisphere: Hemisphere(latitude: -33.9))   // southern: December is summer
+DayPart(date: .now)                                              // morning 5–10, day 10–16, dusk 16–19, night 19–5
+```
 
 ## Design Guidelines
 
