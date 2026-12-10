@@ -13,6 +13,8 @@
 // - MisotoComponents: Shared SwiftUI components with closed named variants and 6-language localized strings.
 // - MisotoCharts:     The chart family: bar, line/area, sparkline, donut, gauge, radial bars, radar, heat grid, strip, range, combo,
 //                     range band, dumbbell, share, hour columns, hour dial, deviation, dot strip, spans.
+// - MisotoWeather:    WeatherKit, CoreLocation and MisotoMotion: the ten weather families, the reading, its provider, cache
+//                     and store, the tab icon's frame playback (frames drawn by each app), season and day part.
 // - MisotoTesting:    Test doubles and multi-brand Theme fixtures.
 // - MisotoGallery:    Internal multi-brand component gallery for snapshot matrix verification (not shipped as a product).
 //
@@ -32,6 +34,7 @@ let package = Package(
         .library(name: "MisotoBehavior", targets: ["MisotoBehavior"]),
         .library(name: "MisotoComponents", targets: ["MisotoComponents"]),
         .library(name: "MisotoCharts", targets: ["MisotoCharts"]),
+        .library(name: "MisotoWeather", targets: ["MisotoWeather"]),
         .library(name: "MisotoTesting", targets: ["MisotoTesting"]),
     ],
     targets: [
@@ -54,6 +57,7 @@ let package = Package(
             dependencies: ["MisotoTheme", "MisotoMotion", "MisotoLayout"],
             resources: [.process("Resources")]
         ),
+        .target(name: "MisotoWeather", dependencies: ["MisotoMotion"]),
         .target(name: "MisotoTesting", dependencies: ["MisotoFoundation", "MisotoTheme"]),
         .target(
             name: "MisotoGallery",
@@ -63,6 +67,7 @@ let package = Package(
         .testTarget(name: "MisotoThemeTests", dependencies: ["MisotoTheme", "MisotoTesting"]),
         .testTarget(name: "MisotoMotionTests", dependencies: ["MisotoMotion"]),
         .testTarget(name: "MisotoLayoutTests", dependencies: ["MisotoLayout"]),
+        .testTarget(name: "MisotoWeatherTests", dependencies: ["MisotoWeather"]),
         .testTarget(name: "MisotoBehaviorTests", dependencies: ["MisotoBehavior", "MisotoTheme", "MisotoMotion"]),
         .testTarget(
             name: "MisotoChartsTests",
