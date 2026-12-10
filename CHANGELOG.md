@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/Misoto22/apple-kit/compare/v0.4.1...v0.5.0) (2026-12-10)
+
+
+### Features
+
+* **weather:** add MisotoWeather, the weather family, provider and tab icon playback ([#25](https://github.com/Misoto22/apple-kit/issues/25)) ([3193077](https://github.com/Misoto22/apple-kit/commit/3193077ce0f16532a5560c6c6ff5389c8e2e703b))
+
 ## [0.4.1](https://github.com/Misoto22/apple-kit/compare/v0.4.0...v0.4.1) (2026-11-29)
 
 
